@@ -619,3 +619,12 @@ test("atomic writes replace a file whole, keep its permissions, and follow symli
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("build info links the full commit and ignores missing or malformed values", async () => {
+  const { buildInfo } = await import("../lib/build-info.ts");
+  const sha = "1998a995aeddd562e6d98ba4c3c6b1249c32d1b9";
+  assert.deepEqual(buildInfo(sha, "2026-12-01"), { date: "2026-12-01", shortSha: "1998a99", commitUrl: `https://github.com/itsamenathan/paralog/commit/${sha}` });
+  assert.equal(buildInfo(sha, "").date, "");
+  assert.equal(buildInfo("", "2026-12-01"), null);
+  assert.equal(buildInfo("not-a-sha", "2026-12-01"), null);
+});

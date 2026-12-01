@@ -8,6 +8,10 @@ RUN npm ci
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Shown in the UI as the version; .git is not in the build context.
+ARG PARALOG_BUILD_SHA=""
+ARG PARALOG_BUILD_DATE=""
+ENV PARALOG_BUILD_SHA=$PARALOG_BUILD_SHA PARALOG_BUILD_DATE=$PARALOG_BUILD_DATE
 RUN npm run build
 
 FROM base AS runner
