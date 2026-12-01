@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { WidgetLayoutEditor } from "@/components/widgets/widget-layout-editor";
+import { BuildVersion } from "./build-version";
 import { NotificationPreferences } from "./notification-preferences";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { PropertyIconsEditor } from "./property-icons-editor";
@@ -69,6 +70,7 @@ export function SettingsDialog({
         <button type="button" disabled={!online || reindexState === "running"} onClick={() => void reindex()}>{reindexState === "running" ? "Rebuilding…" : "Rebuild indexes"}</button>
         {reindexMessage && <p className={`maintenance-message ${reindexState}`} role="status">{reindexMessage}</p>}
       </section>
+      <BuildVersion className="build-version settings-version" />
       <div className="settings-actions"><button className="text-button" type="button" onClick={onSignOut}>Sign out</button><button className="save-button" type="button" onClick={onSave} disabled={!online}>Save settings</button></div>
     </section>
   </div>;

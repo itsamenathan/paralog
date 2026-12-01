@@ -48,6 +48,7 @@ import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
 import { useTheme } from "./journal/use-theme";
 import type { JournalSettings } from "./journal/types";
+import { BuildVersion } from "./journal/build-version";
 import { AttachmentPicker } from "./attachments/attachment-picker";
 import type { AttachmentSummary } from "@/lib/attachment-types";
 import type { LiveMarkdownEditorHandle } from "./live-markdown-editor";
@@ -1109,6 +1110,7 @@ export default function Journal() {
           <button type="button" onClick={() => setDark(!dark)}><span className="action-icon" aria-hidden="true">{dark ? "☀" : "◐"}</span><span className="action-label">{dark ? "Light mode" : "Dark mode"}</span></button>
           <button type="button" onClick={() => setShowSettings(true)}><span className="action-icon" aria-hidden="true">⚙</span><span className="action-label">Settings</span></button>
           <button type="button" onClick={signOut}><span className="action-icon" aria-hidden="true">↪</span><span className="action-label">Sign out</span></button>
+          <BuildVersion />
         </div>
       </aside>
 
