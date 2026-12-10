@@ -1,4 +1,5 @@
 import type { PhotoLocation } from './day-activity-types';
+import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 
 // Links from a day photo into Immich's search page. The browser builds the
 // search (a day in its own timezone, or a photo location) and Paralog's
@@ -6,14 +7,14 @@ import type { PhotoLocation } from './day-activity-types';
 // needs to know where Immich lives.
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const PLACE_PARTS = ['city', 'state', 'country'] as const;
-const MAX_PLACE_LENGTH = 200;
+const MAX_LOCATION_PART_LENGTH = 200;
 
-export type ImmichSearch = Record<string, string>;
+export type DaySearch = { takenAfter: string; takenBefore: string };
+export type ImmichSearch = DaySearch | PhotoLocation;
 
 // Midnight to midnight on `date` in the browser's timezone. Immich filters by
 // the instant a photo was taken, so the bounds are absolute instants.
-export function daySearch(date: string): ImmichSearch {
+export function daySearch(date: string): DaySearch {
   const match = DATE_PATTERN.exec(date);
   if (!match) throw new Error('A valid date is required.');
   const [year, month, day] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
@@ -23,14 +24,14 @@ export function daySearch(date: string): ImmichSearch {
   };
 }
 
-export function placeSearch(location: PhotoLocation): ImmichSearch {
-  const search: ImmichSearch = {};
-  for (const part of PLACE_PARTS) if (location[part]) search[part] = location[part];
+export function photoLocationSearch(location: PhotoLocation): PhotoLocation {
+  const search: PhotoLocation = {};
+  for (const part of PHOTO_LOCATION_PARTS) if (location[part]) search[part] = location[part];
   return search;
 }
 
 export function immichSearchHref(search: ImmichSearch) {
-  return `/api/immich/search?${new URLSearchParams(search)}`;
+  return `/api/immich/search?${new URLSearchParams(search as Record<string, string>)}`;
 }
 
 function instant(value: string | null) {
@@ -39,40 +40,22 @@ function instant(value: string | null) {
   return Number.isNaN(time.valueOf()) ? null : time.toISOString();
 }
 
-// The Immich search page for a day or place search, or null when the
-// parameters hold neither.
+// The Immich search page for a day or photo location search, or null when
+// the parameters hold neither.
 export function immichSearchUrl(webUrl: string, params: URLSearchParams) {
   const takenAfter = instant(params.get('takenAfter'));
   const takenBefore = instant(params.get('takenBefore'));
-  let query: Record<string, string> | null = null;
+  let query: ImmichSearch | null = null;
   if (takenAfter && takenBefore && takenAfter < takenBefore) {
     query = { takenAfter, takenBefore };
   } else if (!params.has('takenAfter') && !params.has('takenBefore')) {
-    const place: Record<string, string> = {};
-    for (const part of PLACE_PARTS) {
+    const location: PhotoLocation = {};
+    for (const part of PHOTO_LOCATION_PARTS) {
       const value = params.get(part)?.trim();
-      if (value && value.length <= MAX_PLACE_LENGTH) place[part] = value;
+      if (value && value.length <= MAX_LOCATION_PART_LENGTH) location[part] = value;
     }
-    if (Object.keys(place).length) query = place;
+    if (Object.keys(location).length) query = location;
   }
   if (!query) return null;
   return `${webUrl}/search?${new URLSearchParams({ query: JSON.stringify(query) })}`;
-}
-
-// Where the browser can reach Immich's web app: IMMICH_PUBLIC_URL, or else
-// IMMICH_API_URL without its /api suffix.
-export function immichWebUrl(env: Record<string, string | undefined> = process.env) {
-  const publicUrl = env.IMMICH_PUBLIC_URL?.trim();
-  const raw = publicUrl || env.IMMICH_API_URL?.trim();
-  if (!raw) return null;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (!['http:', 'https:'].includes(url.protocol)) return null;
-  let path = url.pathname.replace(/\/+$/, '');
-  if (!publicUrl) path = path.replace(/\/api$/, '');
-  return `${url.origin}${path}`;
 }

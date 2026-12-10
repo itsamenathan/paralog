@@ -1,5 +1,7 @@
 import type { PhotoLocation } from './day-activity-types';
 
+export const PHOTO_LOCATION_PARTS = ['city', 'state', 'country'] as const;
+
 // "City, State", or "City, Country" when there is no state; without a city,
 // whatever parts Immich knows.
 export function photoLocationLabel(location: PhotoLocation | undefined) {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { photosForDate } from "../lib/immich.ts";
+import { immichWebUrl, photosForDate } from "../lib/immich.ts";
 import { photoLocationLabel } from "../lib/photo-location.ts";
-import { daySearch, immichSearchUrl, immichWebUrl, placeSearch } from "../lib/immich-search.ts";
+import { daySearch, immichSearchUrl, photoLocationSearch } from "../lib/immich-search.ts";
 
 const ASSET = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 const OTHER = "3fa85f64-5717-4562-b3fc-2c963f66afa7";
@@ -82,10 +82,10 @@ test("a day search spans the real length of a daylight-saving change day", inTim
   assert.deepEqual(daySearch("2025-03-09"), { takenAfter: "2025-03-09T05:00:00.000Z", takenBefore: "2025-03-10T04:00:00.000Z" });
 }));
 
-test("a place search uses whichever place parts are known", () => {
-  assert.deepEqual(searchQuery(immichSearchUrl("https://photos.example.com", new URLSearchParams(placeSearch({ city: "Portland", state: "Oregon", country: "United States of America" })))),
+test("a photo location search uses whichever place parts are known", () => {
+  assert.deepEqual(searchQuery(immichSearchUrl("https://photos.example.com", new URLSearchParams(photoLocationSearch({ city: "Portland", state: "Oregon", country: "United States of America" })))),
     { city: "Portland", state: "Oregon", country: "United States of America" });
-  assert.deepEqual(searchQuery(immichSearchUrl("https://photos.example.com", new URLSearchParams(placeSearch({ country: "Japan" })))), { country: "Japan" });
+  assert.deepEqual(searchQuery(immichSearchUrl("https://photos.example.com", new URLSearchParams(photoLocationSearch({ country: "Japan" })))), { country: "Japan" });
 });
 
 test("searches with nothing usable are refused", () => {
