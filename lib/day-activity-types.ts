@@ -1,8 +1,12 @@
+// Where a day photo was taken, as place names; never coordinates.
+export type PhotoLocation = { city?: string; state?: string; country?: string };
+
 export type DayPhoto = {
   id: string;
   width: number | null;
   height: number | null;
   capturedAt: string | null;
+  location?: PhotoLocation;
 };
 
 export type DayPhotoActivity = {

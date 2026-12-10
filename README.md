@@ -150,6 +150,14 @@ IMMICH_API_KEY=your-api-key
 
 The URL may include `/api`; Paralog adds it when omitted. Searches and thumbnail requests run only on the server, and the API key is never sent to the browser. Leave either variable unset to disable the integration.
 
+Opening a photo shows the date it was taken and, when Immich knows it, the place: the city with its state, or with its country when there is no state. Immich works the place out from the photo's GPS data; Paralog sends only the place name to the browser, never the coordinates. The date links to Immich's search for photos taken that day (midnight to midnight in the browser's timezone), and the place links to Immich's search for photos taken there. The links go through Paralog, so set `IMMICH_PUBLIC_URL` when the browser reaches Immich at a different address than the server does, for example when `IMMICH_API_URL` is an internal Docker hostname:
+
+```bash
+IMMICH_PUBLIC_URL=https://photos.example.com
+```
+
+Without it, links use `IMMICH_API_URL` with any trailing `/api` removed.
+
 The **Immich: on this day** widget shows photos taken on the same month and day in earlier years, a few from each year, with links to those days in the journal. It reads Immich's monthly timeline counts to find which years have photos, which is why the key needs `timeline.read`. Results for a date are cached on the server for 10 minutes. Configure or hide the widget in Settings → Widgets.
 
 ## Daily activity integrations

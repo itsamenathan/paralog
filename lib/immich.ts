@@ -1,3 +1,6 @@
+import type { PhotoLocation } from './day-activity-types';
+import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -7,6 +10,7 @@ type ImmichAsset = {
   height?: number | null;
   localDateTime?: string;
   fileCreatedAt?: string;
+  exifInfo?: { city?: string | null; state?: string | null; country?: string | null } | null;
 };
 
 type ImmichSearchResponse = {
@@ -22,20 +26,51 @@ export type ImmichPhoto = {
   width: number | null;
   height: number | null;
   capturedAt: string | null;
+  location?: PhotoLocation;
 };
 
+// Only the place name leaves the server; Immich's coordinates never do.
+function photoLocation(asset: ImmichAsset): PhotoLocation | undefined {
+  const location: PhotoLocation = {};
+  for (const part of PHOTO_LOCATION_PARTS) {
+    const value = asset.exifInfo?.[part];
+    if (typeof value === 'string' && value.trim()) location[part] = value.trim();
+  }
+  return Object.keys(location).length ? location : undefined;
+}
+
 export type ImmichImageSize = 'thumbnail' | 'preview';
+
+// Immich's web root: the configured URL without query, hash, trailing slash,
+// or /api suffix. Null unless it is an HTTP(S) URL.
+function immichRoot(raw: string | undefined, stripApi = true) {
+  const value = raw?.trim();
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+  let path = url.pathname.replace(/\/+$/, '');
+  if (stripApi) path = path.replace(/\/api$/, '');
+  return `${url.origin}${path}`;
+}
 
 function config() {
   const rawUrl = process.env.IMMICH_API_URL?.trim();
   const apiKey = process.env.IMMICH_API_KEY?.trim();
   if (!rawUrl || !apiKey) return null;
-  const url = new URL(rawUrl);
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Immich URL must use HTTP or HTTPS.');
-  url.pathname = `${url.pathname.replace(/\/$/, '')}${url.pathname.replace(/\/$/, '').endsWith('/api') ? '' : '/api'}`;
-  url.search = '';
-  url.hash = '';
-  return { baseUrl: url.toString().replace(/\/$/, ''), apiKey };
+  const root = immichRoot(rawUrl);
+  if (!root) throw new Error('Immich URL must use HTTP or HTTPS.');
+  return { baseUrl: `${root}/api`, apiKey };
+}
+
+// Where the browser can reach Immich's web app: IMMICH_PUBLIC_URL as given, or
+// else IMMICH_API_URL without its /api suffix.
+export function immichWebUrl(env: Record<string, string | undefined> = process.env) {
+  return env.IMMICH_PUBLIC_URL?.trim() ? immichRoot(env.IMMICH_PUBLIC_URL, false) : immichRoot(env.IMMICH_API_URL);
 }
 
 function shiftDate(date: string, days: number) {
@@ -81,7 +116,7 @@ export async function photosForDate(date: string) {
         order: 'asc',
         page,
         size: 250,
-        withExif: false,
+        withExif: true,
         withPeople: false,
         withStacked: true,
       }),
@@ -97,12 +132,16 @@ export async function photosForDate(date: string) {
   const matching = assets.filter((asset) => (asset.localDateTime || asset.fileCreatedAt || '').slice(0, 10) === date);
   const photos: ImmichPhoto[] = matching
     .filter((asset): asset is ImmichAsset & { id: string } => typeof asset.id === 'string' && ASSET_ID_PATTERN.test(asset.id))
-    .map((asset) => ({
-      id: asset.id,
-      width: typeof asset.width === 'number' ? asset.width : null,
-      height: typeof asset.height === 'number' ? asset.height : null,
-      capturedAt: asset.localDateTime || asset.fileCreatedAt || null,
-    }));
+    .map((asset) => {
+      const location = photoLocation(asset);
+      return {
+        id: asset.id,
+        width: typeof asset.width === 'number' ? asset.width : null,
+        height: typeof asset.height === 'number' ? asset.height : null,
+        capturedAt: asset.localDateTime || asset.fileCreatedAt || null,
+        ...(location ? { location } : {}),
+      };
+    });
   return { photos, total: matching.length };
 }
 

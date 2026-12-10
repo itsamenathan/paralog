@@ -4,6 +4,8 @@ import { useRef } from "react";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { displayDate, fromIso } from "@/components/widgets/date-utils";
 import { immichImageUrl } from "@/components/widgets/immich-widget";
+import { photoLocationLabel } from "@/lib/photo-location";
+import { daySearch, immichSearchHref, photoLocationSearch } from "@/lib/immich-search";
 
 const shortDate = (value: string) =>
   new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(fromIso(value));
@@ -28,6 +30,8 @@ export function PhotoLightbox({
   const swipeStart = useRef<number | null>(null);
   // Photos from other years carry their own date; the selected day is the fallback.
   const takenOn = /^\d{4}-\d{2}-\d{2}/.test(photo.capturedAt || "") ? photo.capturedAt!.slice(0, 10) : selected;
+  const location = photo.location;
+  const locationLabel = photoLocationLabel(location);
   return <div className="photo-lightbox-backdrop" role="presentation" onClick={onClose}>
     <section
       className="photo-lightbox"
@@ -58,7 +62,19 @@ export function PhotoLightbox({
         onLoad={() => onLoaded(photo.id)}
       />
       <span className="photo-lightbox-position" aria-live="polite">
-        <time dateTime={takenOn}>{shortDate(takenOn)}</time>
+        <a
+          href={immichSearchHref(daySearch(takenOn))}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Photos from this day in Immich"
+        ><time dateTime={takenOn}>{shortDate(takenOn)}</time></a>
+        {location && locationLabel && <> · <a
+          className="photo-lightbox-location"
+          href={immichSearchHref(photoLocationSearch(location))}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Photos from this place in Immich"
+        >{locationLabel}</a></>}
         {photos.length > 1 && <> · {photos.findIndex((item) => item.id === photo.id) + 1} / {photos.length}</>}
       </span>
       {photos.length > 1 && <>

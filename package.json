@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "test:production": "node --no-warnings --test --test-timeout=600000 scripts/test-production.mjs",
     "test:log": "node --no-warnings --test scripts/test-log.mjs",
-    "test": "npm run test:migrations && npm run test:widgets && npm run test:features && npm run test:properties && npm run test:log"
+    "test:immich": "node --no-warnings --test scripts/test-immich.mjs",
+    "test": "npm run test:migrations && npm run test:widgets && npm run test:features && npm run test:properties && npm run test:log && npm run test:immich"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "6.5.0",
