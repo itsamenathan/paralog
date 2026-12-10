@@ -1,3 +1,5 @@
+import type { PhotoLocation } from './day-activity-types';
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -7,6 +9,7 @@ type ImmichAsset = {
   height?: number | null;
   localDateTime?: string;
   fileCreatedAt?: string;
+  exifInfo?: { city?: string | null; state?: string | null; country?: string | null } | null;
 };
 
 type ImmichSearchResponse = {
@@ -22,7 +25,18 @@ export type ImmichPhoto = {
   width: number | null;
   height: number | null;
   capturedAt: string | null;
+  location?: PhotoLocation;
 };
+
+// Only the place name leaves the server; Immich's coordinates never do.
+function photoLocation(asset: ImmichAsset): PhotoLocation | undefined {
+  const location: PhotoLocation = {};
+  for (const part of ['city', 'state', 'country'] as const) {
+    const value = asset.exifInfo?.[part];
+    if (typeof value === 'string' && value.trim()) location[part] = value.trim();
+  }
+  return Object.keys(location).length ? location : undefined;
+}
 
 export type ImmichImageSize = 'thumbnail' | 'preview';
 
@@ -81,7 +95,7 @@ export async function photosForDate(date: string) {
         order: 'asc',
         page,
         size: 250,
-        withExif: false,
+        withExif: true,
         withPeople: false,
         withStacked: true,
       }),
@@ -97,12 +111,16 @@ export async function photosForDate(date: string) {
   const matching = assets.filter((asset) => (asset.localDateTime || asset.fileCreatedAt || '').slice(0, 10) === date);
   const photos: ImmichPhoto[] = matching
     .filter((asset): asset is ImmichAsset & { id: string } => typeof asset.id === 'string' && ASSET_ID_PATTERN.test(asset.id))
-    .map((asset) => ({
+    .map((asset) => {
+      const location = photoLocation(asset);
+      return {
       id: asset.id,
       width: typeof asset.width === 'number' ? asset.width : null,
       height: typeof asset.height === 'number' ? asset.height : null,
       capturedAt: asset.localDateTime || asset.fileCreatedAt || null,
-    }));
+      ...(location ? { location } : {}),
+      };
+    });
   return { photos, total: matching.length };
 }
 
