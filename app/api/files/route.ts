@@ -1,11 +1,7 @@
-import { NextRequest } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { guard } from "@/lib/request";
 import { attachmentFileResponse } from "@/lib/journal/attachment-response";
 export const runtime = "nodejs";
-async function respond(request: NextRequest) {
-  if (!await isAuthenticated()) return new Response("Unauthorized", { status: 401 });
-  return attachmentFileResponse(request, request.nextUrl.searchParams.get("path") || "");
-}
+const respond = guard("file", (request) => attachmentFileResponse(request, request.nextUrl.searchParams.get("path") || ""));
 
 export const GET = respond;
 export const HEAD = respond;

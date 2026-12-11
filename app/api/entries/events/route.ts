@@ -1,13 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { guard } from "@/lib/request";
 import { subscribeToEntryChanges } from "@/lib/entry-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
+export const GET = guard("api", (request) => {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
@@ -40,4 +37,4 @@ export async function GET(request: NextRequest) {
       "X-Accel-Buffering": "no",
     },
   });
-}
+});

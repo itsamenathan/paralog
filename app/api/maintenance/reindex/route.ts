@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { guard } from "@/lib/request";
 import { discoverAttachments } from "@/lib/journal/attachments";
 import { syncEntryContentIndex } from "@/lib/journal/content-index";
 import { reindexEntries } from "@/lib/journal/discovery";
 
 export const runtime = "nodejs";
 
-export async function POST() {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const POST = guard("api", () => {
   const startedAt = performance.now();
   // An explicit reindex is one of the few times the data directory is scanned for dated files.
   const entryIndex = reindexEntries();
@@ -22,4 +21,4 @@ export async function POST() {
     staleAttachmentsRemoved: attachmentResult.removed,
     durationMs: Math.round(performance.now() - startedAt),
   });
-}
+});
