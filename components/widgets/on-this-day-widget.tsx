@@ -5,7 +5,7 @@ import type { DayPhoto, PastDayPhotos } from "@/lib/day-activity-types";
 import { selectOnThisDayPhotos } from "@/lib/immich-photo-selection";
 import type { ImmichWidgetSettings } from "@/lib/widget-settings";
 import { displayDate } from "./date-utils";
-import { immichImageUrl } from "./immich-widget";
+import { immichImageUrl } from "./day-photos-widget";
 import type { WidgetPlacement } from "./types";
 
 const photoDate = (photo: DayPhoto, fallback: string) => photo.capturedAt?.slice(0, 10) || fallback;

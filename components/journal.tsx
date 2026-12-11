@@ -24,14 +24,14 @@ import { entryOutline } from "@/lib/entry-text";
 import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
 import { entryMap, type CalendarEntry } from "@/lib/calendar-entries";
 import { entryOwnWords } from "@/lib/entry-session/types";
-import type { DayPhoto, DaySummaryActivity } from "@/lib/day-activity-types";
+import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, type ContextWidgetId, type WidgetLayout } from "@/lib/widget-layout";
-import { DEFAULT_WIDGET_SETTINGS } from "@/lib/widget-settings";
+import { photoWidgetSettings } from "@/lib/widget-settings";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { ActivityWidget } from "./widgets/activity-widget";
 import { MemoriesWidget } from "./widgets/memories-widget";
 import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
-import { ImmichWidget, immichImageUrl } from "./widgets/immich-widget";
+import { DayPhotosWidget, immichImageUrl } from "./widgets/day-photos-widget";
 import { OnThisDayWidget } from "./widgets/on-this-day-widget";
 import { ContextGroup, useCollapsedContextGroups } from "./widgets/context-group";
 import { ReferencesWidget } from "./widgets/references-widget";
@@ -130,7 +130,7 @@ export default function Journal() {
   const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords });
   const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut } = editing;
   const { tags, people, refreshReferences: loadReferences } = useJournalReferences();
-  const { activities, photos, photoTotal } = useDayContext(selected);
+  const { activities, photos } = useDayContext(selected);
   const randomMemory = useRandomMemory(selected);
   const contextGroups = useCollapsedContextGroups();
   const onThisDayVisible = Boolean(settings) && !(settings?.widgetLayout || DEFAULT_WIDGET_LAYOUT).hidden.includes("onThisDay");
@@ -608,34 +608,35 @@ export default function Journal() {
       collapsed={contextGroups.collapsed.includes(group)}
       onToggle={() => contextGroups.toggle(group)}
     >
-      {contextGroupMembers(layout.context, group).map((provider) => contextWidget(provider, layout, placement))}
+      {contextGroupMembers(layout.context, group).map((id) => contextWidget(id, layout, placement))}
     </ContextGroup>);
   }
 
-  function contextWidget(provider: ContextWidgetId, layout: WidgetLayout, placement: WidgetPlacement) {
-    if (layout.hidden.includes(provider)) return null;
-    if (provider === "immich") return <ImmichWidget
-      key={provider}
-      photos={photos}
-      total={photoTotal}
-      selected={selected}
-      placement={placement}
-      settings={settings?.widgetSettings.immich || DEFAULT_WIDGET_SETTINGS.immich}
-      onOpen={(photo) => { setLightboxSource("day"); setOpenPhoto(photo); }}
-    />;
-    if (provider === "onThisDay") return <OnThisDayWidget
-      key={provider}
+  function contextWidget(id: ContextWidgetId, layout: WidgetLayout, placement: WidgetPlacement) {
+    if (layout.hidden.includes(id)) return null;
+    if (id === "onThisDay") return <OnThisDayWidget
+      key={id}
       years={onThisDay.years}
       total={onThisDay.total}
       selected={selected}
       placement={placement}
-      settings={settings?.widgetSettings.onThisDay || DEFAULT_WIDGET_SETTINGS.onThisDay}
+      settings={photoWidgetSettings(settings?.widgetSettings, id)}
       onOpen={(photo) => { setLightboxSource("onThisDay"); setOpenPhoto(photo); }}
     />;
-    if (provider === "archive") return <MemoriesWidget key={provider} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
-    if (provider === "random") return <RandomMemoryWidget key={provider} memory={randomMemory.memory} selected={selected} scope={randomMemory.scope} loading={randomMemory.loading} placement={placement} onScopeChange={randomMemory.setScope} onRefresh={randomMemory.refresh} onChoose={choose} />;
-    const activity = activities.find((item): item is DaySummaryActivity => item.kind === "summary" && item.provider === provider);
-    return activity ? <ActivityWidget key={provider} activity={activity} placement={placement} /> : null;
+    if (id === "archive") return <MemoriesWidget key={id} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
+    if (id === "random") return <RandomMemoryWidget key={id} memory={randomMemory.memory} selected={selected} scope={randomMemory.scope} loading={randomMemory.loading} placement={placement} onScopeChange={randomMemory.setScope} onRefresh={randomMemory.refresh} onChoose={choose} />;
+    // Every other Widget shows the Activity of the Provider with its id, whatever kind of Activity it is.
+    const activity = activities.find((item) => item.provider === id);
+    if (!activity) return null;
+    if (activity.kind === "photos") return <DayPhotosWidget
+      key={id}
+      activity={activity}
+      selected={selected}
+      placement={placement}
+      settings={photoWidgetSettings(settings?.widgetSettings, id)}
+      onOpen={(photo) => { setLightboxSource("day"); setOpenPhoto(photo); }}
+    />;
+    return <ActivityWidget key={id} activity={activity} placement={placement} />;
   }
 
   async function signOut() {

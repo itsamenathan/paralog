@@ -22,6 +22,12 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   },
 };
 
+// The photo settings of the Widget with this id; a photo Widget without settings of its own uses the Day photo defaults.
+export function photoWidgetSettings(settings: WidgetSettings | undefined, widgetId: string): ImmichWidgetSettings {
+  const source = settings ?? DEFAULT_WIDGET_SETTINGS;
+  return widgetId in source ? source[widgetId as keyof WidgetSettings] : DEFAULT_WIDGET_SETTINGS.immich;
+}
+
 export function resolveWidgetSettingsUpdate(current: WidgetSettings, supplied: unknown) {
   return supplied === undefined ? current : normalizeWidgetSettings(supplied);
 }

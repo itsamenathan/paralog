@@ -40,6 +40,14 @@ export type DayActivity = DayPhotoActivity | DaySummaryActivity;
 
 export type DayProviderContext = { utcOffsetMinutes: number; nextUtcOffsetMinutes: number };
 
+// What every Provider adapter shares: whether it is configured, and its Activity for a Day.
+// What only one Provider can do (Immich's On this day photos and image proxy) stays on that adapter.
+export type DayProvider = {
+  id: string;
+  configured: () => boolean;
+  activityForDate: (date: string, context: DayProviderContext) => Promise<DayActivity>;
+};
+
 export type PastDayPhotos = {
   date: string;
   total: number;

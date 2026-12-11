@@ -1,30 +1,36 @@
-import type { DayActivity, DayProviderContext } from "@/lib/day-activity-types";
-import { githubActivityForDate, githubConfigured } from "@/lib/github";
-import { immichConfigured, photosForDate } from "@/lib/immich";
+import type { DayActivity, DayProvider, DayProviderContext } from "./day-activity-types";
+import { githubProvider } from "./github.ts";
+import { immichProvider } from "./immich.ts";
 
-type DayProvider = {
-  id: string;
-  configured: () => boolean;
-  activityForDate: (date: string, context: DayProviderContext) => Promise<DayActivity>;
-};
+// The Providers the journal can pull a Day's Activity from. Tests build their own
+// registry and register fake adapters; the app uses `dayProviders` below.
+export function createProviderRegistry(initial: DayProvider[]) {
+  const providers: DayProvider[] = [];
 
-const providers: DayProvider[] = [
-  {
-    id: "immich",
-    configured: immichConfigured,
-    activityForDate: async (date) => {
-      const result = await photosForDate(date);
-      return { provider: "immich", source: "Immich", title: "Photos from this day", kind: "photos", ...result };
-    },
-  },
-  { id: "github", configured: githubConfigured, activityForDate: githubActivityForDate },
-];
+  function register(provider: DayProvider) {
+    if (providers.some((existing) => existing.id === provider.id)) throw new Error(`Provider ${provider.id} is already registered.`);
+    providers.push(provider);
+    return () => {
+      const index = providers.indexOf(provider);
+      if (index >= 0) providers.splice(index, 1);
+    };
+  }
 
-export async function activitiesForDate(date: string, context: DayProviderContext) {
-  const configured = providers.filter((provider) => provider.configured());
-  const settled = await Promise.allSettled(configured.map((provider) => provider.activityForDate(date, context)));
-  return {
-    activities: settled.flatMap((result) => result.status === "fulfilled" ? [result.value] : []),
-    unavailable: settled.flatMap((result, index) => result.status === "rejected" ? [configured[index].id] : []),
-  };
+  // Every configured Provider's Activity for the Day, in registration order. A
+  // Provider that fails is named in `unavailable` and does not hide the others.
+  async function activitiesForDate(date: string, context: DayProviderContext) {
+    const configured = providers.filter((provider) => provider.configured());
+    const settled = await Promise.allSettled(configured.map((provider) => provider.activityForDate(date, context)));
+    return {
+      activities: settled.flatMap((result): DayActivity[] => result.status === "fulfilled" ? [result.value] : []),
+      unavailable: settled.flatMap((result, index) => result.status === "rejected" ? [configured[index].id] : []),
+    };
+  }
+
+  initial.forEach(register);
+  return { register, activitiesForDate };
 }
+
+export const dayProviders = createProviderRegistry([immichProvider, githubProvider]);
+
+export const activitiesForDate = dayProviders.activitiesForDate;
