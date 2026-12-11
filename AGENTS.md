@@ -4,6 +4,12 @@
 
 Paralog is a single-user, self-hosted Next.js journal. The app uses the App Router and Node runtime API routes. Journal entries are Markdown files on disk; SQLite is an index and settings store, not the source of truth for entry content.
 
+## Domain language
+
+Read [`GLOSSARY.md`](GLOSSARY.md) before changing or naming anything user-facing, and use its terms (**Entry**, **Day**, **Written day**, **Memory**, **Mention**, **Pending**, and so on) in code, UI copy, tests, commits, and issues. Don't drift to the synonyms listed under each term's _Avoid_. Update the glossary when a term is resolved; see [`docs/agents/domain.md`](docs/agents/domain.md) for the rules.
+
+The glossary describes the intended language, which is not always what the code does yet. Known gaps are tracked as issues: #45 (hand-placed files vs. **Import**), #46 (the "Your archive" widget vs. **Memory**), and #47 (a Template-only **Entry** counted as a **Written day**). Until #45 is decided, the storage invariants below still apply.
+
 ## Product requirements
 
 - The home screen opens on the user's local current date and makes starting or editing that entry immediate.
@@ -104,3 +110,17 @@ agent-browser close
 3. Run `mise run build`.
 4. For UI changes, drive the running app with agent-browser (see Browser testing) and check `agent-browser console` and `agent-browser errors`. Test both light/dark and a mobile-width viewport when possible.
 5. Do not commit generated `.next/`, `node_modules/`, or local `data/` contents.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues for `itsamenathan/paralog`, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The default five-label triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
