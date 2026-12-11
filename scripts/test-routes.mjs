@@ -15,17 +15,21 @@ const PUBLIC_ROUTES = [
   "app/api/auth/oidc/login/route.ts",
 ];
 
+const isRouteFile = (name) => /^route\.(?:[cm]?[jt]s|[jt]sx)$/.test(name);
+
 function routeFiles(dir = path.join(root, "app")) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return routeFiles(full);
-    return entry.name === "route.ts" ? [path.relative(root, full).split(path.sep).join("/")] : [];
+    return isRouteFile(entry.name) ? [path.relative(root, full).split(path.sep).join("/")] : [];
   });
 }
 
 // Every handler a route file exports, as written: `export function GET`, `export const GET = ...`, or `export { x as GET }`.
-function exportedHandlers(source) {
+function exportedHandlers(code) {
   const handlers = [];
+  // A commented-out handler is not a handler, whichever way it is written.
+  const source = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
   const methods = HTTP_METHODS.join("|");
   for (const match of source.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${methods})\\b`, "g"))) handlers.push({ method: match[1], wrapped: false });
   const guarded = (expression) => /^guard\(\s*["'](api|file|navigation)["']/.test(expression);
@@ -62,6 +66,22 @@ test("the handler scan tells wrapped handlers from bare ones", () => {
   assert.deepEqual(exportedHandlers("const respond = guard('file', handle);\nexport const GET = respond;\nexport const HEAD = respond;"), [{ method: "GET", wrapped: true }, { method: "HEAD", wrapped: true }]);
   assert.deepEqual(exportedHandlers("export { respond as GET };"), [{ method: "GET", wrapped: false }]);
   assert.deepEqual(exportedHandlers('export const runtime = "nodejs";'), []);
+});
+
+test("the handler scan ignores commented-out code", () => {
+  assert.deepEqual(exportedHandlers('// export const GET = guard("api", handle);\nexport async function GET() {}'), [{ method: "GET", wrapped: false }]);
+  assert.deepEqual(exportedHandlers('/* export const GET = guard("api", handle); */\nexport async function GET() {}'), [{ method: "GET", wrapped: false }]);
+  assert.deepEqual(exportedHandlers('// export async function GET() {}\nexport const GET = guard("api", handle);'), [{ method: "GET", wrapped: true }]);
+  assert.deepEqual(exportedHandlers('// export const POST = guard("api", handle);'), []);
+});
+
+test("the route enumeration notices a route file of any extension", () => {
+  assert.equal(isRouteFile("route.ts"), true);
+  assert.equal(isRouteFile("route.tsx"), true);
+  assert.equal(isRouteFile("route.js"), true);
+  assert.equal(isRouteFile("route.mjs"), true);
+  assert.equal(isRouteFile("route.test.ts"), false);
+  assert.equal(isRouteFile("page.tsx"), false);
 });
 
 for (const route of routeFiles().filter((file) => !PUBLIC_ROUTES.includes(file))) {

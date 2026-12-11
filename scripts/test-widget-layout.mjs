@@ -252,13 +252,13 @@ test("a hidden Widget does not fetch its data", () => {
   assert.equal(hide("random").randomMemory, false);
   assert.equal(hide("onThisDay").onThisDayPhotos, false);
   assert.equal(hide("random").onThisDayPhotos, true);
-  // Tags and People share one references request; it stops only when both are hidden.
+  // The editor's # and @ suggestions need Tags and People even when neither Widget is shown.
   assert.equal(hide("tags").references, true);
-  assert.equal(hide("tags", "people").references, false);
+  assert.equal(hide("tags", "people").references, true);
   // Immich and GitHub share one Activity request; it stops only when both are hidden.
   assert.equal(hide("immich").activity, true);
   assert.equal(hide("immich", "github").activity, false);
-  assert.deepEqual(hide(...WIDGET_IDS), NO_DATA);
+  assert.deepEqual(hide(...WIDGET_IDS), { ...NO_DATA, references: true });
 });
 
 test("a Widget the layout can store has a definition and a renderer", async () => {
