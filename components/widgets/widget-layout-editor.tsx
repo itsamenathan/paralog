@@ -197,8 +197,8 @@ export function WidgetLayoutEditor({ layout, widgetSettings, onLayoutChange, onW
     />}
     {configuring === "onThisDay" && <ImmichSettingsDialog
       id="on-this-day"
-      eyebrow="ON THIS DAY WIDGET"
-      name="On this day"
+      eyebrow="DAY PHOTOS WIDGET"
+      name="Day photos"
       settings={widgetSettings.onThisDay}
       onChange={(onThisDay) => onWidgetSettingsChange({ ...widgetSettings, onThisDay })}
       onClose={closeSettings}

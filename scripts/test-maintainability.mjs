@@ -11,7 +11,8 @@ import { addNonOverlappingPreviewRange } from "../lib/editor/live-preview/decora
 import { mapPointerAnchor } from "../lib/editor/live-preview/dom-position.ts";
 import { collectLivePreviewNodes, frontMatterEndLine } from "../lib/editor/live-preview/syntax.ts";
 import { moveLivePreviewVertically } from "../lib/editor/live-preview/vertical-motion.ts";
-import { journalWordCount, markdownBody, setLocationFrontMatter } from "../lib/front-matter.ts";
+import { markdownBody, setLocationFrontMatter } from "../lib/front-matter.ts";
+import { ownWordCount } from "../lib/own-words.ts";
 import { renderEntryPath, resolveEntryPath, validateSaveFormat } from "../lib/journal/path-format.ts";
 import { revisionChanges } from "../lib/journal/revision-diff.ts";
 import { calculateWritingStats, searchJournalDocuments, selectRandomMemory } from "../lib/journal/insight-calculations.ts";
@@ -122,8 +123,8 @@ test("resolved entry paths stay below the journal root", () => {
 test("word counts exclude YAML front matter", () => {
   const markdown = "---\nlocation: \"Portland, Oregon\"\nmood: thoughtful\n---\n\nOne two\nthree.";
   assert.equal(markdownBody(markdown), "\nOne two\nthree.");
-  assert.equal(journalWordCount(markdown), 3);
-  assert.equal(journalWordCount("---\nlocation: home\n---\n"), 0);
+  assert.equal(ownWordCount(markdown), 3);
+  assert.equal(ownWordCount("---\nlocation: home\n---\n"), 0);
 });
 
 test("location metadata is added and updated without replacing journal content", () => {
@@ -166,6 +167,75 @@ test("offline calendar merging gives the latest source precedence", () => {
     "2026-07-11": 225,
     "2026-07-12": 300,
   });
+});
+
+const dailyTemplate = "## Gratitude\n\n- \n\n## Highlights\n\nWhat happened today?\n";
+
+test("own words exclude Entry properties and every line of the Template", () => {
+  // Template-only: nothing the owner wrote.
+  assert.equal(ownWordCount(dailyTemplate, dailyTemplate), 0);
+  assert.equal(ownWordCount(`---\nlocation: home\n---\n\n${dailyTemplate}`, dailyTemplate), 0);
+  // Template plus prose: only the prose counts, wherever it sits.
+  assert.equal(ownWordCount("## Gratitude\n\n- Coffee with Sam\n\n## Highlights\n\nWhat happened today?\nA long walk.\n", dailyTemplate), 7);
+  // Template lines are compared trimmed and blank lines are ignored.
+  assert.equal(ownWordCount("  ## Gratitude  \r\n\r\n\r\n   What happened today?   ", dailyTemplate), 0);
+  // The Template's own Entry properties are not part of what it contributes.
+  assert.equal(ownWordCount("---\nmood: calm\n---\n## Gratitude\n", "---\nmood:\n---\n## Gratitude\n"), 0);
+});
+
+test("own words are unchanged when there is no Template", () => {
+  assert.equal(ownWordCount("## Gratitude\n\nCoffee with Sam.", ""), 5);
+  assert.equal(ownWordCount("## Gratitude\n\nCoffee with Sam."), 5);
+  assert.equal(ownWordCount("", dailyTemplate), 0);
+  assert.equal(ownWordCount("   \n\n", ""), 0);
+});
+
+test("own words follow the Template an Entry started from, not a changed one", () => {
+  const written = "## Gratitude\n\n- \n\n## Highlights\n\nWhat happened today?\n";
+  const changedTemplate = "## Mood\n\nHow was today?\n";
+  assert.equal(ownWordCount(written, dailyTemplate), 0);
+  // Compared against a Template it did not start from, the same text reads as prose.
+  assert.equal(ownWordCount(written, changedTemplate), 8);
+});
+
+const templateOnlyDocuments = ["2026-07-03", "2026-07-04", "2026-07-05"].map((date) => ({ date, content: "## Gratitude\n\nWhat went well?\n", template: "## Gratitude\n\nWhat went well?\n" }));
+
+test("Template-only Entries are not Written days in the writing stats", () => {
+  const stats = calculateWritingStats(templateOnlyDocuments, "2026-07", "2026-07-05");
+  assert.equal(stats.activeDays, 0);
+  assert.equal(stats.currentStreak, 0);
+  assert.equal(stats.longestStreak, 0);
+  assert.equal(stats.totalWords, 0);
+});
+
+test("a Written day counts only the owner's own words", () => {
+  const documents = [
+    ...templateOnlyDocuments,
+    { date: "2026-07-06", content: "## Gratitude\n\nWhat went well?\nA quiet morning.\n", template: "## Gratitude\n\nWhat went well?\n" },
+  ];
+  const stats = calculateWritingStats(documents, "2026-07", "2026-07-06");
+  assert.equal(stats.activeDays, 1);
+  assert.equal(stats.totalWords, 3);
+  assert.equal(stats.currentStreak, 1);
+  assert.equal(stats.longestStreak, 1);
+});
+
+test("an Entry with no recorded Template counts all its prose", () => {
+  const stats = calculateWritingStats([{ date: "2026-07-03", content: "## Gratitude\n\nWhat went well?\n" }], "2026-07", "2026-07-03");
+  assert.equal(stats.activeDays, 1);
+  assert.equal(stats.totalWords, 5);
+});
+
+test("Memories skip Template-only Entries and search still finds them", () => {
+  const documents = [
+    { date: "2024-07-03", content: "## Gratitude\n\nWhat went well?\n", template: "## Gratitude\n\nWhat went well?\n" },
+    { date: "2025-07-03", content: "## Gratitude\n\nWhat went well?\nSunshine.\n", template: "## Gratitude\n\nWhat went well?\n" },
+  ];
+  assert.equal(selectRandomMemory(documents, "2026-07-03", "all", () => 0)?.date, "2025-07-03");
+  assert.equal(selectRandomMemory(documents.slice(0, 1), "2026-07-03", "all", () => 0), null);
+  const results = searchJournalDocuments(documents, "went well");
+  assert.deepEqual(results.map((result) => result.date).sort(), ["2024-07-03", "2025-07-03"]);
+  assert.equal(results.find((result) => result.date === "2024-07-03")?.words, 0);
 });
 
 const insightDocuments = [

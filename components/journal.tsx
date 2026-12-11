@@ -20,14 +20,15 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
-import { journalWordCount, markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
+import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
+import { ownWordCount } from "@/lib/own-words";
 import { entryMap, mergeCalendarEntries, type CalendarEntry } from "@/lib/calendar-entries";
 import type { DayPhoto, DaySummaryActivity } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, type ContextWidgetId, type WidgetLayout } from "@/lib/widget-layout";
 import { DEFAULT_WIDGET_SETTINGS } from "@/lib/widget-settings";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { ActivityWidget } from "./widgets/activity-widget";
-import { ArchiveWidget } from "./widgets/archive-widget";
+import { MemoriesWidget } from "./widgets/memories-widget";
 import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
 import { ImmichWidget, immichImageUrl } from "./widgets/immich-widget";
 import { OnThisDayWidget } from "./widgets/on-this-day-widget";
@@ -67,6 +68,9 @@ type Entry = {
   previousYears: string[];
   memories: Memory[];
   template: string;
+  // The Template this Entry is measured against for what counts as the owner's
+  // own writing. Absent on copies cached before it existed.
+  startingTemplate?: string;
 };
 type RevisionDiffLine = { type: "added" | "removed" | "context" | "skip"; text: string; count?: number };
 type RevisionSummary = { id: number; createdAt: string; words: number; diff: { additions: number; deletions: number; lines: RevisionDiffLine[] } };
@@ -100,6 +104,8 @@ const EMPTY_ENTRY: Entry = {
   memories: [],
   template: "",
 };
+// Same answer as the server for the same content, so the calendar agrees online and off.
+const entryOwnWords = (entry: Entry, content: string) => ownWordCount(content, entry.startingTemplate ?? entry.template);
 const ENTRY_CACHE = "paralog:entry:";
 const CALENDAR_CACHE = "paralog:calendar:";
 const parseIso = (value: string | null) => {
@@ -182,7 +188,7 @@ function pendingEntries(period: string, onlyPending = false) {
     if (!key?.startsWith(ENTRY_CACHE)) continue;
     const date = key.slice(ENTRY_CACHE.length);
     const cached = readCachedEntry(date);
-    if (date.startsWith(`${period}-`) && cached && (!onlyPending || cached.pending) && (cached.exists || cached.content.trim())) entries.push({ date, words: journalWordCount(cached.content) });
+    if (date.startsWith(`${period}-`) && cached && (!onlyPending || cached.pending) && (cached.exists || cached.content.trim())) entries.push({ date, words: entryOwnWords(cached, cached.content) });
   }
   return entries;
 }
@@ -286,9 +292,11 @@ export default function Journal() {
   const writingStats = useMemo(() => {
     const body = markdownBody(entry.content);
     const trimmed = body.trim();
-    const words = trimmed ? trimmed.split(/\s+/).length : 0;
-    return { words, characters: body.length, paragraphs: trimmed ? trimmed.split(/\n\s*\n/).length : 0, minutes: words ? Math.max(1, Math.ceil(words / 220)) : 0 };
-  }, [entry.content]);
+    // Words are the owner's own, as everywhere else; reading time covers all the text.
+    const words = entryOwnWords(entry, entry.content);
+    const allWords = trimmed ? trimmed.split(/\s+/).length : 0;
+    return { words, characters: body.length, paragraphs: trimmed ? trimmed.split(/\n\s*\n/).length : 0, minutes: allWords ? Math.max(1, Math.ceil(allWords / 220)) : 0 };
+  }, [entry]);
   const handleJumpHandled = useCallback(() => setOutlineJump(null), []);
   const nextView = VIEW_SEQUENCE[(VIEW_SEQUENCE.indexOf(view) + 1) % VIEW_SEQUENCE.length];
 
@@ -461,7 +469,7 @@ export default function Journal() {
     // was created in: a save started on one day can outlive it, and a response
     // that arrives after navigating away describes a day nobody is looking at.
     if (date === selectedRef.current) setSaveState(navigator.onLine ? "saving" : "offline");
-    setDayWords((days) => ({ ...days, [date]: journalWordCount(content) }));
+    setDayWords((days) => ({ ...days, [date]: entryOwnWords(current, content) }));
 
     const saves = savesInFlightRef.current;
     const save = (saves.get(date) ?? Promise.resolve(true)).then(() => sendEntry(date, content));
@@ -1034,7 +1042,7 @@ export default function Journal() {
       settings={settings?.widgetSettings.onThisDay || DEFAULT_WIDGET_SETTINGS.onThisDay}
       onOpen={(photo) => { setLightboxSource("onThisDay"); setOpenPhoto(photo); }}
     />;
-    if (provider === "archive") return <ArchiveWidget key={provider} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
+    if (provider === "archive") return <MemoriesWidget key={provider} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
     if (provider === "random") return <RandomMemoryWidget key={provider} memory={randomMemory.memory} selected={selected} scope={randomMemory.scope} loading={randomMemory.loading} placement={placement} onScopeChange={randomMemory.setScope} onRefresh={randomMemory.refresh} onChoose={choose} />;
     const activity = activities.find((item): item is DaySummaryActivity => item.kind === "summary" && item.provider === provider);
     return activity ? <ActivityWidget key={provider} activity={activity} placement={placement} /> : null;
@@ -1209,7 +1217,7 @@ export default function Journal() {
           {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} entryDate={selected} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushDirtyEntry} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
         </div>
         </div>
-        <aside className="entry-context-column" aria-label="Daily activity and archive memories">
+        <aside className="entry-context-column" aria-label="Daily activity and memories">
         {dailyContext("desktop")}
         </aside>
         </div>

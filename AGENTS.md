@@ -8,7 +8,7 @@ Paralog is a single-user, self-hosted Next.js journal. The app uses the App Rout
 
 Read [`GLOSSARY.md`](GLOSSARY.md) before changing or naming anything user-facing, and use its terms (**Entry**, **Day**, **Written day**, **Memory**, **Mention**, **Pending**, and so on) in code, UI copy, tests, commits, and issues. Don't drift to the synonyms listed under each term's _Avoid_. Update the glossary when a term is resolved; see [`docs/agents/domain.md`](docs/agents/domain.md) for the rules.
 
-The glossary describes the intended language, which is not always what the code does yet. Known gaps are tracked as issues: #46 (the "Your archive" widget vs. **Memory**), and #47 (a Template-only **Entry** counted as a **Written day**). Hand-placed files are not a supported way to create **Entries**: an **Import** is (see [`docs/adr/0001-import-instead-of-live-discovery.md`](docs/adr/0001-import-instead-of-live-discovery.md)).
+The glossary describes the intended language, which is not always what the code does yet; known gaps are tracked as GitHub issues. Hand-placed files are not a supported way to create **Entries**: an **Import** is (see [`docs/adr/0001-import-instead-of-live-discovery.md`](docs/adr/0001-import-instead-of-live-discovery.md)).
 
 ## Product requirements
 
@@ -83,6 +83,7 @@ agent-browser close
 ## Storage invariants
 
 - Use `PARALOG_DATA_DIR` for persistent data. It contains `journal.db`, Markdown entries, and `attachments/`.
+- A **Written day** is decided by `ownWordCount` in `lib/own-words.ts`: the body minus **Entry properties** and minus the lines of the **Template** the **Entry** started from. That Template is recorded in `entries.starting_template` on first save (never in the Markdown file) and falls back to the current Template when unrecorded. Use it for every word count that decides "written"; do not add another `split(/\s+/)`.
 - Preserve the configurable save-format tokens in `lib/journal.ts` (`YYYY`, `YY`, `MM`, `M`, `MMMM`, `MMM`, `DD`, `D`, `dddd`, `ddd`).
 - An **Entry** is a **Day** with a row in the `entries` index; its recorded path is the file that holds it, including **Entries** saved under an earlier **Save format**. Read paths (editor, calendar, save path, insights, content index) must not scan the data directory.
 - The data directory is scanned for dated Markdown files only by **Import**, an explicit reindex, or to rebuild the index when it is empty (for example `journal.db` is missing). Do not add a scan to a read path to make hand-placed files appear. The server logs one startup line with the count of dated files that are not in the journal; it never imports them.

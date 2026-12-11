@@ -5,6 +5,9 @@ export const entries = sqliteTable("entries", {
   date: text("date").primaryKey(),
   path: text("path").notNull(),
   updatedAt: text("updated_at").notNull(),
+  // The Template in force when the Entry was first saved. Null for an Entry that
+  // was never saved here (hand-placed files, or after journal.db was rebuilt).
+  startingTemplate: text("starting_template"),
 });
 
 export const settingsTable = sqliteTable("settings", {

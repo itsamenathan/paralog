@@ -3,8 +3,10 @@ import fs from "node:fs";
 import { db } from "@/lib/db";
 import { entries, journalReferencesTable } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
+import { ownWordCount } from "@/lib/own-words";
 import type { JournalReference } from "@/lib/markdown-references";
 import { syncEntryContentIndex } from "./content-index";
+import { settings } from "./settings";
 
 export function references() {
   syncEntryContentIndex();
@@ -42,7 +44,8 @@ function entriesWithReference(value: string, kind: JournalReference["kind"]) {
   const key = value.normalize("NFC").toLocaleLowerCase();
   if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(key)) return [];
   syncEntryContentIndex();
-  const rows = db().select({ date: entries.date, path: entries.path })
+  const currentTemplate = settings().template;
+  const rows = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate })
     .from(journalReferencesTable)
     .innerJoin(entries, eq(journalReferencesTable.entryDate, entries.date))
     .where(and(eq(journalReferencesTable.kind, kind), eq(journalReferencesTable.normalizedName, key)))
@@ -50,8 +53,7 @@ function entriesWithReference(value: string, kind: JournalReference["kind"]) {
   return rows.flatMap((row) => {
     if (!fs.existsSync(row.path)) return [];
     const content = fs.readFileSync(row.path, "utf8");
-    const body = markdownBody(content);
-    return [{ date: row.date, excerpt: excerpt(content), words: body.trim() ? body.trim().split(/\s+/).length : 0 }];
+    return [{ date: row.date, excerpt: excerpt(content), words: ownWordCount(content, row.startingTemplate ?? currentTemplate) }];
   });
 }
 

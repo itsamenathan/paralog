@@ -1,19 +1,13 @@
+import { markdownBody } from "../front-matter.ts";
+import { ownWordCount } from "../own-words.ts";
 import type { JournalSearchResult, RandomMemory, RandomMemoryScope, SearchMatchKind, WritingStats } from "../journal-insight-types";
 
-export type JournalDocument = { date: string; content: string };
+// `template` is the Template the Entry started from; see ownWordCount.
+export type JournalDocument = { date: string; content: string; template?: string };
 
-const frontMatter = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
 const referencePattern = /(^|[\s([{"'.,!?;:>])([#@])([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
 
-function markdownBody(markdown: string) {
-  const match = markdown.match(frontMatter);
-  return match ? markdown.slice(match[0].length) : markdown;
-}
-
-function journalWordCount(markdown: string) {
-  const body = markdownBody(markdown).trim();
-  return body ? body.split(/\s+/).length : 0;
-}
+const documentWords = (document: JournalDocument) => ownWordCount(document.content, document.template);
 
 function documentReferences(value: string) {
   return [...value.matchAll(referencePattern)].map((match) => ({
@@ -59,7 +53,7 @@ function currentDateStreak(dates: string[], today: string) {
 }
 
 export function calculateWritingStats(documents: JournalDocument[], month: string, today = new Date().toISOString().slice(0, 10)): WritingStats {
-  const active = documents.map((document) => ({ ...document, words: journalWordCount(document.content) })).filter((document) => document.words > 0);
+  const active = documents.map((document) => ({ ...document, words: documentWords(document) })).filter((document) => document.words > 0);
   const current = active.filter((document) => document.date.startsWith(`${month}-`));
   const previous = active.filter((document) => document.date.startsWith(`${previousMonth(month)}-`));
   const totalWords = current.reduce((total, document) => total + document.words, 0);
@@ -96,7 +90,7 @@ export function selectRandomMemory(
     const documentMonth = Number(document.date.slice(5, 7));
     if (scope === "month" && documentMonth !== selectedMonth) return [];
     if (scope === "season" && season(documentMonth) !== season(selectedMonth)) return [];
-    const words = journalWordCount(document.content);
+    const words = documentWords(document);
     return words > 0 ? [{ date: document.date, excerpt: plainText(document.content).slice(0, 180), words }] : [];
   });
   if (candidates.length === 0) return null;
@@ -141,7 +135,7 @@ export function searchJournalDocuments(documents: JournalDocument[], rawQuery: s
     if (normalizedBody.includes(query) || (!query.startsWith("#") && !query.startsWith("@") && text.toLocaleLowerCase().includes(query))) { matches.push("text"); score += 20; }
     if (matches.length === 0) return [];
     return [{
-      result: { date: document.date, excerpt: matchingExcerpt(text, referenceQuery || query), words: journalWordCount(document.content), matches: [...new Set(matches)] },
+      result: { date: document.date, excerpt: matchingExcerpt(text, referenceQuery || query), words: documentWords(document), matches: [...new Set(matches)] },
       score,
     }];
   }).sort((left, right) => right.score - left.score || right.result.date.localeCompare(left.result.date)).slice(0, limit).map(({ result }) => result);
