@@ -29,7 +29,14 @@ before(async () => {
   await bundleForNode({
     outfile,
     stdin: {
-      contents: 'export * from "@/lib/db"; export * from "@/lib/journal";',
+      contents: [
+        'export * from "@/lib/db";',
+        'export * from "@/lib/journal";',
+        'export * from "@/lib/entry-events";',
+        'export * from "@/lib/notifications/scheduler";',
+        'export * from "@/lib/notifications/push";',
+        'export * from "@/lib/notifications/settings";',
+      ].join(" "),
       resolveDir: root,
       loader: "ts",
     },
@@ -162,6 +169,90 @@ test("Memories skip Template-only Entries", () => {
   assert.equal(entry.memories.length, 1);
   assert.equal(entry.memories[0].date, "2025-07-11");
   assert.match(entry.memories[0].excerpt, /Picnic with the family\./);
+});
+
+const markedUp = "# A heading\n\n**Bold** words with [a link](https://example.com) and ![a photo](photo.png) and _emphasis_ in `code`.\n\n- list item";
+const markedUpExcerpt = "A heading Bold words with a link and and emphasis in code. list item";
+
+for (const [name, content, expected] of [
+  ["marked-up Markdown", markedUp, markedUpExcerpt],
+  ["long prose", `${"long ".repeat(100)}end`, "long ".repeat(36)],
+]) {
+  test(`Memories and Random memory give the same excerpt for the same Entry: ${name}`, () => {
+    store.saveEntry("2025-07-11", content);
+    const [memory] = store.getEntry("2026-07-11").memories;
+    const random = store.randomMemory("2026-07-11", "all");
+    assert.equal(memory.excerpt, expected.slice(0, 180));
+    assert.deepEqual(random, memory);
+  });
+}
+
+test("Tag and person pages keep a longer excerpt with the same stripping", () => {
+  store.saveEntry("2025-07-11", `${markedUp}\n\nGood #picnic`);
+  store.saveEntry("2025-07-12", `${"long ".repeat(100)}#picnic`);
+  const [long, short] = store.entriesTagged("picnic");
+  assert.equal(short.excerpt, `${markedUpExcerpt} Good #picnic`);
+  assert.equal(long.excerpt.length, 220);
+});
+
+test("a Revision of a Template-only Entry reports zero words", () => {
+  store.updateSettings({ template: "## Gratitude\n\n## Highlights\n" });
+  store.saveEntry("2026-07-11", "## Gratitude\n\n## Highlights\n");
+  store.saveEntry("2026-07-11", "## Gratitude\nWalked by the river.\n\n## Highlights\n");
+  store.saveEntry("2026-07-11", "## Gratitude\nWalked by the river.\n\n## Highlights\nHome.\n");
+
+  const [newer, older] = store.revisionsForDate("2026-07-11");
+  assert.equal(older.words, 0);
+  assert.equal(newer.words, 4);
+
+  // The Template recorded at the first save decides, not the current one.
+  store.updateSettings({ template: "" });
+  assert.equal(store.revisionsForDate("2026-07-11")[1].words, 0);
+});
+
+test("saving publishes the change event once, and a refused save publishes nothing", () => {
+  const changes = [];
+  const unsubscribe = store.subscribeToEntryChanges((change) => changes.push(change.date));
+  try {
+    const first = store.saveEntry("2026-07-11", "One.");
+    assert.deepEqual(changes, ["2026-07-11"]);
+    fs.writeFileSync(entryFile("2026/07-July/2026-07-11-Saturday.md"), "Changed elsewhere.\n");
+    assert.equal(store.saveEntry("2026-07-11", "Mine.", first.version).saved, false);
+    assert.deepEqual(changes, ["2026-07-11"]);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("a Day is a Written day only when the Entry holds prose of its own", () => {
+  store.updateSettings({ template: "## Gratitude\n" });
+  assert.equal(store.isWrittenDay("2026-07-10"), false, "no Entry");
+  store.saveEntry("2026-07-11", "## Gratitude\n");
+  assert.equal(store.isWrittenDay("2026-07-11"), false, "Template-only Entry");
+  store.saveEntry("2026-07-12", "## Gratitude\nA walk.");
+  assert.equal(store.isWrittenDay("2026-07-12"), true);
+});
+
+test("a Reminder set to the empty rule is suppressed on a Written day and sent for a Template-only Entry or no Entry", async () => {
+  store.updateSettings({ template: "## Gratitude\n" });
+  store.saveEntry("2026-07-11", "## Gratitude\nA walk.");
+  store.saveEntry("2026-07-12", "## Gratitude\n");
+  store.updateNotificationSettings({
+    notificationTimezone: "UTC",
+    notificationSchedules: [{ id: "evening", enabled: true, time: "22:00", weekdays: [0, 1, 2, 3, 4, 5, 6], rule: "empty", title: "Time to journal", body: "Write." }],
+  });
+  store.registerPushSubscription({ endpoint: "https://push.example/device", keys: { p256dh: "p", auth: "a" } });
+
+  const sent = [];
+  const send = async (_subscription, payload) => { sent.push(payload.url); };
+  const evening = (day) => new Date(`${day}T22:30:00Z`);
+
+  await store.runNotificationScheduler(evening("2026-07-11"), send);
+  assert.deepEqual(sent, [], "a Written day is suppressed");
+  await store.runNotificationScheduler(evening("2026-07-12"), send);
+  assert.deepEqual(sent, ["/?date=2026-07-12"], "a Template-only Entry still gets its Reminder");
+  await store.runNotificationScheduler(evening("2026-07-13"), send);
+  assert.deepEqual(sent, ["/?date=2026-07-12", "/?date=2026-07-13"], "a Day with no Entry gets its Reminder");
 });
 
 test("reading never scans the data directory for hand-placed files", () => {

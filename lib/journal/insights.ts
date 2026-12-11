@@ -1,17 +1,6 @@
-import { desc } from "drizzle-orm";
-import fs from "node:fs";
-import { db } from "@/lib/db";
-import { entries } from "@/lib/db/schema";
-import { calculateWritingStats, searchJournalDocuments, selectRandomMemory, type JournalDocument } from "./insight-calculations";
-import { settings } from "./settings";
+import { calculateWritingStats, searchJournalDocuments, selectRandomMemory } from "./insight-calculations";
+import { journalDocuments } from "./entries";
 import type { RandomMemoryScope } from "../journal-insight-types";
-
-function journalDocuments(): JournalDocument[] {
-  const currentTemplate = settings().template;
-  return db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).orderBy(desc(entries.date)).all().flatMap((row) =>
-    fs.existsSync(row.path) ? [{ date: row.date, content: fs.readFileSync(row.path, "utf8"), template: row.startingTemplate ?? currentTemplate }] : [],
-  );
-}
 
 export function writingStats(month: string, today?: string) {
   return calculateWritingStats(journalDocuments(), month, today);

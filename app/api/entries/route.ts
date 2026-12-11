@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEntry, saveEntry } from "@/lib/journal";
 import { guard } from "@/lib/request";
-import { publishEntryChange } from "@/lib/entry-events";
 
 export const runtime = "nodejs";
 
@@ -14,6 +13,5 @@ export const PUT = guard("api", { date: "date" }, async (request, { query: { dat
   const result = saveEntry(date, body.content, body.baseVersion);
   // The current copy travels with the refusal so the writer can choose between them.
   if (!result.saved) return NextResponse.json({ error: "This entry changed since it was opened.", conflict: true, entry: getEntry(date) }, { status: 409 });
-  publishEntryChange(date);
   return NextResponse.json(result);
 });

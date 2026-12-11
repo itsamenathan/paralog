@@ -1,5 +1,5 @@
 export { dataDir } from "@/lib/db";
-export { entriesForMonth, getEntry, saveEntry } from "@/lib/journal/entries";
+export { entriesForMonth, getEntry, isWrittenDay, saveEntry } from "@/lib/journal/entries";
 export { entryPath } from "@/lib/journal/paths";
 export { usedPropertyNames } from "@/lib/journal/properties";
 export { randomMemory, searchEntries, writingStats } from "@/lib/journal/insights";

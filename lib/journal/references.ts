@@ -1,12 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
-import fs from "node:fs";
 import { db } from "@/lib/db";
 import { entries, journalReferencesTable } from "@/lib/db/schema";
-import { markdownBody } from "@/lib/front-matter";
-import { ownWordCount } from "@/lib/own-words";
+import { memoryExcerpt } from "@/lib/memory-excerpt";
 import type { JournalReference } from "@/lib/entry-text";
 import { syncEntryContentIndex } from "./content-index";
-import { settings } from "./settings";
+import { entryWords, readEntries } from "./entries";
+
+// Tag and person pages show more of each Entry than a Memory does.
+const REFERENCE_EXCERPT_LENGTH = 220;
 
 export function references() {
   syncEntryContentIndex();
@@ -30,31 +31,16 @@ export function references() {
 export function tags() { return references().tags; }
 export function people() { return references().people; }
 
-function excerpt(content: string) {
-  return markdownBody(content)
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^[#>*_`~-]+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 220);
-}
-
 function entriesWithReference(value: string, kind: JournalReference["kind"]) {
   const key = value.normalize("NFC").toLocaleLowerCase();
   if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(key)) return [];
   syncEntryContentIndex();
-  const currentTemplate = settings().template;
   const rows = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate })
     .from(journalReferencesTable)
     .innerJoin(entries, eq(journalReferencesTable.entryDate, entries.date))
     .where(and(eq(journalReferencesTable.kind, kind), eq(journalReferencesTable.normalizedName, key)))
     .orderBy(desc(entries.date)).all();
-  return rows.flatMap((row) => {
-    if (!fs.existsSync(row.path)) return [];
-    const content = fs.readFileSync(row.path, "utf8");
-    return [{ date: row.date, excerpt: excerpt(content), words: ownWordCount(content, row.startingTemplate ?? currentTemplate) }];
-  });
+  return readEntries(rows).map((entry) => ({ date: entry.date, excerpt: memoryExcerpt(entry.content, REFERENCE_EXCERPT_LENGTH), words: entryWords(entry) }));
 }
 
 export function entriesTagged(tag: string) { return entriesWithReference(tag, "tag"); }
