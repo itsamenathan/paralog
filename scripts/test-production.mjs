@@ -157,6 +157,41 @@ test("a day saved in two places opens the newest copy, and edits stay in the fil
   assert.equal(fs.existsSync(path.join(dataDir, "2019/07-July/2019-07-04-Thursday.md")), false);
 });
 
+test("an Entry holding only the Template is not a Written day, however the Template changes later", async () => {
+  const put = (pathname, body) => json(pathname, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const template = "## Gratitude\n\nWhat went well?\n";
+  await put("/api/settings", { template });
+  const words = async (month, date) => (await json(`/api/calendar?month=${month}`)).entries.find((entry) => entry.date === date)?.words;
+
+  const before = await json("/api/stats?month=2021-08&today=2021-08-10");
+  // Saved with just the Template (what "Start with your template" and /Template produce).
+  await put("/api/entries?date=2021-08-09", { content: template });
+  await put("/api/entries?date=2021-08-10", { content: template });
+  assert.equal(await words("2021-08", "2021-08-09"), 0);
+  const stats = await json("/api/stats?month=2021-08&today=2021-08-10");
+  assert.deepEqual(stats, before, "Template-only Entries change no active days, Streaks or word totals");
+  assert.deepEqual([stats.activeDays, stats.currentStreak, stats.totalWords], [0, 0, 0]);
+  assert.deepEqual((await json("/api/entries?date=2026-08-09")).memories, []);
+  assert.equal((await json("/api/search?q=gratitude")).results.some((result) => result.date === "2021-08-09"), true);
+
+  // Changing the Template does not change an Entry that already exists.
+  await put("/api/settings", { template: "## Mood\n\nHow was today?\n" });
+  assert.equal(await words("2021-08", "2021-08-09"), 0);
+  assert.equal((await json("/api/entries?date=2021-08-09")).startingTemplate, template);
+  // ...and a new Entry is measured against the Template in force when it is saved.
+  assert.equal((await json("/api/entries?date=2021-08-11")).startingTemplate, "## Mood\n\nHow was today?\n");
+
+  // Adding the owner's own writing marks the Day and counts only those words.
+  const opened = await json("/api/entries?date=2021-08-09");
+  await put("/api/entries?date=2021-08-09", { content: `${template}A quiet morning.\n`, baseVersion: opened.version });
+  assert.equal(await words("2021-08", "2021-08-09"), 3);
+  assert.equal((await json("/api/entries?date=2026-08-09")).memories.map((memory) => memory.date).join(), "2021-08-09");
+
+  // A hand-placed file has no recorded Template, so it falls back to the current one.
+  write("notes/2021-09-01.md", "## Mood\n\nHow was today?\n");
+  assert.equal(await words("2021-09", "2021-09-01"), 0);
+});
+
 // Follows the Pocket ID round trip the way a browser would, and answers where it
 // landed and the session cookie it was given, if any.
 async function signInWithPocketId(returnTo = "/?date=2016-10-22") {

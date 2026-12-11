@@ -6,6 +6,7 @@ import { writeFileAtomic } from "@/lib/atomic-file";
 import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
+import { ownWordCount } from "@/lib/own-words";
 import { discoverEntries } from "./discovery";
 import { currentEntryPath, entryPath } from "./paths";
 import { settings } from "./settings";
@@ -31,21 +32,27 @@ const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `
 
 export function getEntry(date: string) {
   discoverEntries();
-  const row = db().select({ path: entries.path }).from(entries).where(eq(entries.date, date)).get();
+  const currentTemplate = settings().template;
+  const row = db().select({ path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).where(eq(entries.date, date)).get();
   const filePath = row?.path || entryPath(date);
   const exists = fs.existsSync(filePath);
   const content = exists ? fs.readFileSync(filePath, "utf8") : "";
-  const previousYears = db().select({ date: entries.date, path: entries.path }).from(entries)
+  const previousYears = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries)
     .where(and(like(entries.date, `____-${date.slice(5)}`), lt(entries.date, date)))
     .orderBy(desc(entries.date)).all();
   const memories = previousYears.flatMap((value) => {
     if (!fs.existsSync(value.path)) return [];
     const memory = fs.readFileSync(value.path, "utf8");
-    const body = markdownBody(memory);
-    return [{ date: value.date, excerpt: excerpt(memory, 180), words: body.trim() ? body.trim().split(/\s+/).length : 0 }];
+    const words = ownWordCount(memory, value.startingTemplate ?? currentTemplate);
+    // An Entry holding only the Template is not a Memory.
+    return words > 0 ? [{ date: value.date, excerpt: excerpt(memory, 180), words }] : [];
   });
   const version = entryVersion(exists ? content : null);
-  return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: settings().template };
+  // The Template this Entry is measured against: the one recorded when it was
+  // first saved, or the current one for an Entry that has none (including an
+  // Entry not saved yet, which will record the current Template).
+  const startingTemplate = row?.startingTemplate ?? currentTemplate;
+  return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: currentTemplate, startingTemplate };
 }
 
 export type SaveEntryResult = { saved: true; date: string; version: string } | { saved: false; conflict: true; date: string };
@@ -72,16 +79,21 @@ export function saveEntry(date: string, content: string, baseVersion?: string): 
   }
   writeFileAtomic(filePath, stored);
   const updatedAt = new Date().toISOString();
-  db().insert(entries).values({ date, path: filePath, updatedAt }).onConflictDoUpdate({ target: entries.date, set: { path: filePath, updatedAt } }).run();
+  // The first save of an Entry records the Template in force at that moment, in
+  // the index rather than the Markdown file. Later saves leave it alone, so
+  // changing the Template setting never changes how an existing Entry counts.
+  const firstSave = previous === null;
+  const startingTemplate = firstSave ? { startingTemplate: settings().template } : {};
+  db().insert(entries).values({ date, path: filePath, updatedAt, ...startingTemplate }).onConflictDoUpdate({ target: entries.date, set: { path: filePath, updatedAt, ...startingTemplate } }).run();
   indexEntryContent(date, filePath, content);
   return { saved: true, date, version: entryVersion(stored) };
 }
 
 export function entriesForMonth(month: string) {
   discoverEntries();
-  return db().select({ date: entries.date, path: entries.path }).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all().flatMap((row) => {
+  const currentTemplate = settings().template;
+  return db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all().flatMap((row) => {
     if (!fs.existsSync(row.path)) return [];
-    const body = markdownBody(fs.readFileSync(row.path, "utf8")).trim();
-    return [{ date: row.date, words: body ? body.split(/\s+/).length : 0 }];
+    return [{ date: row.date, words: ownWordCount(fs.readFileSync(row.path, "utf8"), row.startingTemplate ?? currentTemplate) }];
   });
 }

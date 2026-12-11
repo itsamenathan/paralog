@@ -10,6 +10,7 @@ export type Entry = {
   previousYears: string[];
   memories: Memory[];
   template: string;
+  startingTemplate?: string;
 };
 
 export type NotificationRule = "always" | "empty";

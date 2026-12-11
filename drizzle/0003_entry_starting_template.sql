@@ -1,0 +1,1 @@
+ALTER TABLE `entries` ADD `starting_template` text;

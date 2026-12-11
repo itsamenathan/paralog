@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import fs from "node:fs";
 import { db } from "@/lib/db";
 import { revisions } from "@/lib/db/schema";
-import { markdownBody } from "@/lib/front-matter";
+import { ownWordCount } from "@/lib/own-words";
 import { currentEntryPath } from "./paths";
 import { revisionChanges } from "./revision-diff";
 
@@ -13,8 +13,7 @@ export function revisionsForDate(date: string) {
   return stored.map((revision) => {
     const diff = revisionChanges(revision.content, nextContent);
     nextContent = revision.content;
-    const body = markdownBody(revision.content).trim();
-    return { id: revision.id, createdAt: revision.createdAt, words: body ? body.split(/\s+/).length : 0, diff };
+    return { id: revision.id, createdAt: revision.createdAt, words: ownWordCount(revision.content), diff };
   });
 }
 

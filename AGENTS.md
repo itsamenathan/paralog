@@ -8,7 +8,7 @@ Paralog is a single-user, self-hosted Next.js journal. The app uses the App Rout
 
 Read [`GLOSSARY.md`](GLOSSARY.md) before changing or naming anything user-facing, and use its terms (**Entry**, **Day**, **Written day**, **Memory**, **Mention**, **Pending**, and so on) in code, UI copy, tests, commits, and issues. Don't drift to the synonyms listed under each term's _Avoid_. Update the glossary when a term is resolved; see [`docs/agents/domain.md`](docs/agents/domain.md) for the rules.
 
-The glossary describes the intended language, which is not always what the code does yet. Known gaps are tracked as issues: #45 (hand-placed files vs. **Import**), #46 (the "Your archive" widget vs. **Memory**), and #47 (a Template-only **Entry** counted as a **Written day**). Until #45 is decided, the storage invariants below still apply.
+The glossary describes the intended language, which is not always what the code does yet. Known gaps are tracked as issues: #45 (hand-placed files vs. **Import**) and #46 (the "Your archive" widget vs. **Memory**). Until #45 is decided, the storage invariants below still apply.
 
 ## Product requirements
 
@@ -83,6 +83,7 @@ agent-browser close
 ## Storage invariants
 
 - Use `PARALOG_DATA_DIR` for persistent data. It contains `journal.db`, Markdown entries, and `attachments/`.
+- A **Written day** is decided by `ownWordCount` in `lib/own-words.ts`: the body minus **Entry properties** and minus the lines of the **Template** the **Entry** started from. That Template is recorded in `entries.starting_template` on first save (never in the Markdown file) and falls back to the current Template when unrecorded. Use it for every word count that decides "written"; do not add another `split(/\s+/)`.
 - Preserve the configurable save-format tokens in `lib/journal.ts` (`YYYY`, `YY`, `MM`, `M`, `MMMM`, `MMM`, `DD`, `D`, `dddd`, `ddd`).
 - Manually added Markdown files must be discoverable when their filename contains a `YYYY-MM-DD` date. Do not require a database migration/import step for them to appear.
 - Keep path traversal protections for configurable paths and file-serving routes.

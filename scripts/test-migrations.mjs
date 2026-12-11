@@ -86,3 +86,35 @@ test("the baseline adopts a legacy database without losing data", () => {
     fs.rmSync(fixture.directory, { recursive: true, force: true });
   }
 });
+
+test("the starting Template column is added to existing entries and left unrecorded", () => {
+  const fixture = temporaryDatabase();
+  try {
+    const earlier = fs.readdirSync(migrationsFolder).filter((file) => file.endsWith(".sql") && file < "0003").length;
+    assert.equal(earlier, 3, "three migrations precede the starting Template column");
+    // An install from before the column: apply the earlier migrations only, then an Entry row.
+    const earlierFolder = fs.mkdtempSync(path.join(fixture.directory, "earlier-"));
+    fs.cpSync(migrationsFolder, earlierFolder, { recursive: true });
+    for (const file of fs.readdirSync(earlierFolder)) if (file.startsWith("0003")) fs.rmSync(path.join(earlierFolder, file));
+    fs.rmSync(path.join(earlierFolder, "meta", "0003_snapshot.json"));
+    const journalFile = path.join(earlierFolder, "meta", "_journal.json");
+    const journal = JSON.parse(fs.readFileSync(journalFile, "utf8"));
+    journal.entries = journal.entries.filter((entry) => !entry.tag.startsWith("0003"));
+    fs.writeFileSync(journalFile, JSON.stringify(journal));
+    migrate(fixture.database, { migrationsFolder: earlierFolder });
+    assert.equal(fixture.sqlite.prepare("PRAGMA table_info(entries)").all().some((column) => column.name === "starting_template"), false);
+    fixture.sqlite.exec("INSERT INTO entries VALUES ('2026-07-15', '/data/2026-07-15.md', '2026-07-15T12:00:00.000Z')");
+
+    migrate(fixture.database, { migrationsFolder });
+
+    const columns = fixture.sqlite.prepare("PRAGMA table_info(entries)").all();
+    assert.ok(columns.some((column) => column.name === "starting_template" && column.notnull === 0), "starting_template is nullable");
+    const row = fixture.sqlite.prepare("SELECT path, starting_template FROM entries WHERE date = '2026-07-15'").get();
+    assert.equal(row.path, "/data/2026-07-15.md");
+    assert.equal(row.starting_template, null, "an existing Entry has no recorded Template");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM __drizzle_migrations").get().count, migrationCount);
+  } finally {
+    fixture.sqlite.close();
+    fs.rmSync(fixture.directory, { recursive: true, force: true });
+  }
+});
