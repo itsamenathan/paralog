@@ -21,8 +21,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
 import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
-import { ownWordCount } from "@/lib/own-words";
-import { entryMap, mergeCalendarEntries, type CalendarEntry } from "@/lib/calendar-entries";
+import { entryMap, type CalendarEntry } from "@/lib/calendar-entries";
+import { entryOwnWords } from "@/lib/entry-session/types";
 import type { DayPhoto, DaySummaryActivity } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, type ContextWidgetId, type WidgetLayout } from "@/lib/widget-layout";
 import { DEFAULT_WIDGET_SETTINGS } from "@/lib/widget-settings";
@@ -45,10 +45,12 @@ import { SettingsDialog } from "./journal/settings-dialog";
 import { unsubscribeCurrentDevice } from "./journal/notification-preferences";
 import { useDayContext } from "./journal/use-day-context";
 import { useOnThisDayPhotos } from "./journal/use-on-this-day-photos";
+import { useEntrySession } from "./journal/use-entry-session";
 import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
 import { useTheme } from "./journal/use-theme";
 import type { JournalSettings } from "./journal/types";
+import type { SaveState } from "@/lib/entry-session/types";
 import { BuildVersion } from "./journal/build-version";
 import { AttachmentPicker } from "./attachments/attachment-picker";
 import type { AttachmentSummary } from "@/lib/attachment-types";
@@ -59,27 +61,9 @@ const LiveMarkdownEditor = dynamic(() => import("./live-markdown-editor"), {
   loading: () => <div className="editor-loading">Opening your page…</div>,
 });
 
-type Entry = {
-  content: string;
-  exists: boolean;
-  // The server copy this content was written on top of; saves send it back so
-  // the server can refuse to replace writing this device has never seen.
-  version?: string;
-  previousYears: string[];
-  memories: Memory[];
-  template: string;
-  // The Template this Entry is measured against for what counts as the owner's
-  // own writing. Absent on copies cached before it existed.
-  startingTemplate?: string;
-};
 type RevisionDiffLine = { type: "added" | "removed" | "context" | "skip"; text: string; count?: number };
 type RevisionSummary = { id: number; createdAt: string; words: number; diff: { additions: number; deletions: number; lines: RevisionDiffLine[] } };
-type SaveState = "saved" | "saving" | "unsaved" | "offline" | "signed-out";
 type EditorViewMode = "rich" | "source" | "preview";
-// `sent` is the text of a save that left this device without an answer yet. If
-// the page closed before the reply, a server copy matching it is this device's
-// own save, not writing from somewhere else.
-type CachedEntry = Entry & { pending: boolean; updatedAt: string; sent?: string };
 type CommandIconName = "edit" | "markdown" | "read" | "focus";
 
 function CommandIcon({ name }: { name: CommandIconName }) {
@@ -97,25 +81,11 @@ function ToolbarIcon({ icon, className = "toolbar-icon" }: { icon: IconNode; cla
   </svg>;
 }
 
-const EMPTY_ENTRY: Entry = {
-  content: "",
-  exists: false,
-  previousYears: [],
-  memories: [],
-  template: "",
-};
-// Same answer as the server for the same content, so the calendar agrees online and off.
-const entryOwnWords = (entry: Entry, content: string) => ownWordCount(content, entry.startingTemplate ?? entry.template);
-const ENTRY_CACHE = "paralog:entry:";
-const CALENDAR_CACHE = "paralog:calendar:";
 const parseIso = (value: string | null) => {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = fromIso(value);
   return iso(date) === value ? date : null;
 };
-const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `${content}\n`;
-// Set by the service worker on a cached copy served because the network failed.
-const OFFLINE_RESPONSE = "X-Paralog-Offline";
 const VIEW_SEQUENCE: EditorViewMode[] = ["rich", "source", "preview"];
 const VIEW_LABEL: Record<EditorViewMode, string> = {
   rich: "Editor",
@@ -151,72 +121,6 @@ function entryOutline(content: string) {
   });
 }
 
-function readCachedEntry(date: string): CachedEntry | null {
-  try {
-    const value = localStorage.getItem(`${ENTRY_CACHE}${date}`);
-    return value ? JSON.parse(value) : null;
-  } catch {
-    return null;
-  }
-}
-
-function cacheEntry(date: string, entry: Entry & { sent?: string }, pending: boolean) {
-  localStorage.setItem(
-    `${ENTRY_CACHE}${date}`,
-    JSON.stringify({ ...entry, pending, updatedAt: new Date().toISOString() }),
-  );
-}
-
-// Writing is cached as it is typed, so closing the page before a save starts
-// cannot lose it. The cached version and unanswered save describe the server,
-// which the open entry can be a render behind.
-function cachePendingContent(date: string, current: Entry, content: string) {
-  const cached = readCachedEntry(date);
-  cacheEntry(date, {
-    ...current,
-    content,
-    version: cached?.version ?? current.version,
-    sent: cached?.sent,
-    exists: Boolean(content.trim()) || current.exists,
-  }, true);
-}
-
-function pendingEntries(period: string, onlyPending = false) {
-  const entries: CalendarEntry[] = [];
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(ENTRY_CACHE)) continue;
-    const date = key.slice(ENTRY_CACHE.length);
-    const cached = readCachedEntry(date);
-    if (date.startsWith(`${period}-`) && cached && (!onlyPending || cached.pending) && (cached.exists || cached.content.trim())) entries.push({ date, words: entryOwnWords(cached, cached.content) });
-  }
-  return entries;
-}
-
-function cachedEntryDates() {
-  return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-    .filter((key): key is string => Boolean(key?.startsWith(ENTRY_CACHE)))
-    .map((key) => key.slice(ENTRY_CACHE.length));
-}
-
-// Signing out leaves no journal text readable on this device, apart from
-// writing that has not synced yet, which would otherwise be lost.
-async function clearPrivateCache() {
-  for (const date of cachedEntryDates()) {
-    if (!readCachedEntry(date)?.pending) localStorage.removeItem(`${ENTRY_CACHE}${date}`);
-  }
-  for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) {
-    if (key?.startsWith(CALENDAR_CACHE)) localStorage.removeItem(key);
-  }
-  // The service worker keeps offline copies of entries and attachments. The page
-  // removes them itself so the reload that follows cannot race the cleanup.
-  try {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith("paralog-runtime")).map((key) => caches.delete(key)));
-  } catch { /* No Cache Storage outside a secure context. */ }
-  navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_PRIVATE" });
-}
-
 function currentPosition() {
   return new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, {
     enableHighAccuracy: false,
@@ -227,14 +131,13 @@ function currentPosition() {
 
 export default function Journal() {
   const today = useMemo(() => iso(new Date()), []);
-  const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [entry, setEntry] = useState<Entry>(EMPTY_ENTRY);
   const [dayWords, setDayWords] = useState<Record<string, number>>({});
-  const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [dirty, setDirty] = useState(false);
   const [view, setView] = useState<EditorViewMode>("rich");
   const [settings, setSettings] = useState<JournalSettings | null>(null);
+  const recordDayWords = useCallback((date: string, words: number) => setDayWords((days) => ({ ...days, [date]: words })), []);
+  const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords });
+  const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut } = editing;
   const { tags, people, refreshReferences: loadReferences } = useJournalReferences();
   const { activities, photos, photoTotal } = useDayContext(selected);
   const randomMemory = useRandomMemory(selected);
@@ -260,34 +163,12 @@ export default function Journal() {
   const [showAllMemories, setShowAllMemories] = useState(false);
   const [attachmentPicker, setAttachmentPicker] = useState<"all" | "image" | null>(null);
   const { dark, setDark } = useTheme();
-  const [online, setOnline] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [remoteUpdate, setRemoteUpdate] = useState<Entry | null>(null);
-  // The session ended while the journal was open. Writing stays on this device
-  // and syncs once the user signs in again.
-  const [signedOut, setSignedOut] = useState(false);
   const [locationState, setLocationState] = useState<"idle" | "locating" | "looking-up" | "added" | "error">("idle");
   const [locationMessage, setLocationMessage] = useState("");
-  const selectedRef = useRef(selected);
-  const entryRef = useRef(entry);
-  const dirtyRef = useRef(dirty);
-  const saveStateRef = useRef(saveState);
-  const remoteUpdateRef = useRef(remoteUpdate);
-  const autoSaveRef = useRef(true);
-  // The newest text asked to be saved for each day. A queued save whose text has
-  // been superseded, or replaced by choosing the server's copy, is skipped.
-  const latestSaveRef = useRef(new Map<string, string>());
-  const serverContentRef = useRef<string | null>(null);
   const sourceEditorRef = useRef<HTMLTextAreaElement | null>(null);
   const liveEditorRef = useRef<LiveMarkdownEditorHandle | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const autoLocationAttemptedRef = useRef(new Set<string>());
-  selectedRef.current = selected;
-  entryRef.current = entry;
-  dirtyRef.current = dirty;
-  saveStateRef.current = saveState;
-  remoteUpdateRef.current = remoteUpdate;
-  autoSaveRef.current = settings?.autoSave !== false;
   const outline = useMemo(() => entryOutline(entry.content), [entry.content]);
   const writingStats = useMemo(() => {
     const body = markdownBody(entry.content);
@@ -314,58 +195,9 @@ export default function Journal() {
     });
   }, [lightboxPhotos]);
 
-  const applyRemoteEntry = useCallback((date: string, remote: Entry) => {
-    if (date !== selectedRef.current || (serverContentRef.current !== null && storedMarkdown(remote.content) === storedMarkdown(serverContentRef.current))) return;
-    serverContentRef.current = remote.content;
-    // A remote copy that already matches the open entry only carries fresh
-    // metadata. Entries are stored with a trailing newline the editor buffer lacks
-    // while the cursor sits at the end of the last line, so re-reading an entry the
-    // user just saved looks like a change here without differing on screen, and
-    // handing that text back to the editor would move the cursor.
-    if (storedMarkdown(remote.content) === storedMarkdown(entryRef.current.content)) {
-      // The text matches, but the next save must build on the server's copy of it.
-      const cached = readCachedEntry(date);
-      if (cached) cacheEntry(date, { ...cached, version: remote.version }, cached.pending);
-      entryRef.current = { ...entryRef.current, version: remote.version };
-      setEntry((current) => ({ ...remote, content: current.content }));
-      return;
-    }
-    if (dirtyRef.current || ["saving", "unsaved", "offline", "signed-out"].includes(saveStateRef.current)) {
-      setRemoteUpdate(remote);
-      return;
-    }
-    cacheEntry(date, remote, false);
-    setEntry(remote);
-    setSaveState("saved");
-  }, []);
-
-  const refreshRemote = useCallback(async (date: string) => {
-    if (!navigator.onLine) return;
-    try {
-      const response = await fetch(`/api/entries?date=${date}`, { cache: "no-store" });
-      // A failed request is answered from the offline cache, which describes an
-      // earlier visit. Synchronizing the open entry from it would replace newer
-      // writing with an older copy of itself.
-      if (response.status === 401) setSignedOut(true);
-      if (!response.ok || response.headers.has(OFFLINE_RESPONSE)) return;
-      setSignedOut(false);
-      applyRemoteEntry(date, await response.json());
-    } catch {
-      // Regular offline handling owns the connection state.
-    }
-  }, [applyRemoteEntry]);
-
   const loadCalendar = useCallback(async (date: Date) => {
     const key = monthKey(date);
-    const cached = localStorage.getItem(`${CALENDAR_CACHE}${key}`);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached) as CalendarEntry[] | string[];
-        const normalized = parsed.map((entry) => typeof entry === "string" ? { date: entry, words: 0 } : entry);
-        setDayWords(entryMap(mergeCalendarEntries(normalized, pendingEntries(key))));
-      } catch { /* Ignore stale cache. */ }
-    } else setDayWords(entryMap(pendingEntries(key)));
-
+    setDayWords(session.cache.calendar(key));
     try {
       const response = await fetch(`/api/calendar?month=${key}`);
       if (!response.ok) return;
@@ -373,194 +205,19 @@ export default function Journal() {
       const entries: CalendarEntry[] = Array.isArray(result.entries)
         ? result.entries
         : (result.dates || []).map((entryDate: string) => ({ date: entryDate, words: 0 }));
-      const merged = mergeCalendarEntries(pendingEntries(key), entries, pendingEntries(key, true));
-      localStorage.setItem(`${CALENDAR_CACHE}${key}`, JSON.stringify(merged));
-      setDayWords(entryMap(merged));
+      setDayWords(session.cache.rememberCalendar(key, entries));
     } catch {
       // The cached calendar remains usable offline.
     }
-  }, []);
-
-  const sendEntry = useCallback(async (date: string, content: string) => {
-    if (!navigator.onLine) return false;
-    // Saves for a day run one at a time, so a later save can be queued behind this
-    // one; choosing the server's copy also replaces it. Either way this content is
-    // no longer what should be written.
-    if (latestSaveRef.current.get(date) !== content) return false;
-    // Background syncs save other days too; only the open entry describes what the
-    // server holds for the entry this comparison protects.
-    if (date === selectedRef.current) serverContentRef.current = content;
-    try {
-      let response: Response;
-      let remote: Entry | undefined;
-      for (let attempt = 0; ; attempt += 1) {
-        // The base is read only now, after earlier saves for the day have answered,
-        // so a save never reports the copy its own predecessor just replaced.
-        const queued = readCachedEntry(date);
-        if (queued) cacheEntry(date, { ...queued, sent: content }, queued.pending);
-        const body = JSON.stringify({ content, baseVersion: queued?.version ?? "" });
-        response = await fetch(`/api/entries?date=${date}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body,
-          // Lets a save started as the page closes finish after it is gone. Browsers
-          // refuse keepalive bodies over 64 KiB; the local copy covers those.
-          keepalive: body.length < 60_000,
-        });
-        if (response.status !== 409) break;
-        remote = (await response.json()).entry as Entry | undefined;
-        // A save that landed after its page closed reads as a change made
-        // elsewhere. Matching what this device last sent proves it was not, so
-        // the save is retried on top of it.
-        const sent = readCachedEntry(date)?.sent;
-        if (attempt > 0 || !remote || sent === undefined || storedMarkdown(sent) !== storedMarkdown(remote.content)) break;
-        const cached = readCachedEntry(date);
-        if (cached) cacheEntry(date, { ...cached, version: remote.version }, cached.pending);
-      }
-      if (response.status === 401) {
-        setSignedOut(true);
-        if (date === selectedRef.current) setSaveState("signed-out");
-        return false;
-      }
-      if (response.status === 409) {
-        // Someone else wrote this day since this copy was opened. The local writing
-        // stays pending until the user chooses; a day that is not open asks when
-        // it is opened next.
-        if (date === selectedRef.current && remote) {
-          serverContentRef.current = remote.content;
-          setRemoteUpdate(remote);
-          setSaveState("unsaved");
-        }
-        return false;
-      }
-      if (!response.ok) throw new Error("Save failed");
-      setSignedOut(false);
-      const { version } = await response.json() as { version?: string };
-      // Writing that arrived while the request was in flight is still pending,
-      // but it now builds on the copy this save produced.
-      const latest = readCachedEntry(date);
-      if (latest && latest.content !== content) cacheEntry(date, { ...latest, version, sent: undefined }, latest.pending);
-      else cacheEntry(date, { ...(latest ?? EMPTY_ENTRY), content, exists: true, version, sent: undefined }, false);
-      if (date === selectedRef.current) {
-        entryRef.current = { ...entryRef.current, exists: true, version };
-        setEntry((value) => ({ ...value, exists: true, version }));
-        setRemoteUpdate(null);
-        // Keystrokes made while the request was in flight are still unsaved, and
-        // clearing the flag for them would drop them from the next autosave.
-        if (entryRef.current.content === content) {
-          setSaveState("saved");
-          dirtyRef.current = false;
-          setDirty(false);
-        }
-      }
-      return true;
-    } catch {
-      if (date === selectedRef.current) setSaveState("offline");
-      return false;
-    }
-  }, []);
-
-  const savesInFlightRef = useRef(new Map<string, Promise<boolean>>());
-
-  const persistEntry = useCallback((date: string, content: string, current: Entry) => {
-    cachePendingContent(date, current, content);
-    latestSaveRef.current.set(date, content);
-    // Which day is open is read from the ref rather than the render this callback
-    // was created in: a save started on one day can outlive it, and a response
-    // that arrives after navigating away describes a day nobody is looking at.
-    if (date === selectedRef.current) setSaveState(navigator.onLine ? "saving" : "offline");
-    setDayWords((days) => ({ ...days, [date]: entryOwnWords(current, content) }));
-
-    const saves = savesInFlightRef.current;
-    const save = (saves.get(date) ?? Promise.resolve(true)).then(() => sendEntry(date, content));
-    saves.set(date, save);
-    void save.finally(() => { if (saves.get(date) === save) saves.delete(date); });
-    return save;
-  }, [sendEntry]);
-
-  const flushDirtyEntry = useCallback(() => {
-    if (!dirtyRef.current) return;
-    const current = entryRef.current;
-    void persistEntry(selectedRef.current, current.content, current);
-  }, [persistEntry]);
+  }, [session]);
 
   const openAttachments = useCallback(() => {
-    flushDirtyEntry();
+    void session.flush();
     window.location.assign("/attachments");
-  }, [flushDirtyEntry]);
-
-  const loadEntry = useCallback(async (date: string, signal?: AbortSignal) => {
-    setLoading(true);
-    const cached = readCachedEntry(date);
-    if (cached) {
-      setEntry(cached);
-      setSaveState(cached.pending ? (navigator.onLine ? "unsaved" : "offline") : "saved");
-    } else {
-      setEntry(EMPTY_ENTRY);
-      setSaveState("saved");
-    }
-    setDirty(false);
-
-    try {
-      const response = await fetch(`/api/entries?date=${date}`, { signal });
-      if (response.status === 401) {
-        setSignedOut(true);
-        if (cached?.pending) setSaveState("signed-out");
-      }
-      if (!response.ok) return;
-      if (!response.headers.has(OFFLINE_RESPONSE)) setSignedOut(false);
-      // An offline copy still opens the day, but nothing about it describes what
-      // the server holds, so later comparisons must not be measured against it.
-      const offline = response.headers.has(OFFLINE_RESPONSE);
-      const remote: Entry = await response.json();
-      if (!offline) serverContentRef.current = remote.content;
-      const pending = readCachedEntry(date);
-      // Writing can begin before the day finishes loading, and those keystrokes
-      // are the newest copy of the entry: the fetch answers a question asked
-      // before they existed.
-      const typed = dirtyRef.current && date === selectedRef.current ? entryRef.current.content : null;
-      // A save that succeeded leaves the newest text cached locally with nothing
-      // pending, and it never refreshes what the service worker stored. An offline
-      // copy therefore describes a visit no later than the local one, so the local
-      // entry is kept whether or not it still has writing waiting to be sent.
-      const localContent = typed ?? (pending && (pending.pending || offline) ? pending.content : null);
-      const localExists = typed === null ? pending?.exists : entryRef.current.exists;
-      // Local writing keeps the version it was written on top of, not the one just
-      // fetched, or a newer server copy would pass for the one it replaces.
-      // A save sent just before the page closed may have landed unanswered, in
-      // which case the server's copy is this device's own and the base moves to it.
-      const ownSave = !offline && pending?.sent !== undefined && storedMarkdown(pending.sent) === storedMarkdown(remote.content);
-      const localVersion = ownSave ? remote.version : typed === null ? pending?.version : entryRef.current.version;
-      const unsaved = typed !== null || Boolean(pending?.pending);
-      const next = localContent === null
-        ? remote
-        : { ...remote, content: localContent, version: localVersion, sent: ownSave ? undefined : pending?.sent, exists: Boolean(localContent.trim()) || localExists || remote.exists };
-      cacheEntry(date, next, unsaved);
-      entryRef.current = next;
-      setEntry(next);
-      setSaveState(offline ? "offline" : unsaved ? "unsaved" : "saved");
-      // Writing waiting here was based on an older copy than the server now holds,
-      // so sending it would replace writing made elsewhere: ask first.
-      if (!offline && unsaved && localContent !== null && (localVersion ?? "") !== remote.version
-        && storedMarkdown(localContent) !== storedMarkdown(remote.content)) setRemoteUpdate(remote);
-    } catch {
-      if (!cached) setSaveState("offline");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const syncPending = useCallback(async () => {
-    for (const date of cachedEntryDates()) {
-      const cached = readCachedEntry(date);
-      if (!cached?.pending) continue;
-      await persistEntry(date, cached.content, cached);
-    }
-    await loadCalendar(month);
-  }, [loadCalendar, month, persistEntry]);
+  }, [session]);
+  const flushBeforeNavigating = useCallback(() => { void session.flush(); }, [session]);
 
   useEffect(() => {
-    setOnline(navigator.onLine);
     fetch("/api/settings").then((response) => response.ok ? response.json() : null).then(setSettings).catch(() => undefined);
     loadReferences();
   }, [loadReferences]);
@@ -680,7 +337,7 @@ export default function Journal() {
 
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === "visible") { refreshRemote(selected); loadReferences(); }
+      if (document.visibilityState === "visible") { void session.refreshRemote(); loadReferences(); }
     };
     const interval = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
@@ -690,65 +347,54 @@ export default function Journal() {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [loadReferences, refreshRemote, selected]);
+  }, [loadReferences, session]);
 
   useEffect(() => {
     if (!online) return;
     const events = new EventSource("/api/entries/events");
-    events.onopen = () => refreshRemote(selectedRef.current);
+    events.onopen = () => { void session.refreshRemote(); };
     events.onmessage = (event) => {
       try {
         const change = JSON.parse(event.data) as { date?: string };
         loadReferences();
-        if (change.date === selectedRef.current) refreshRemote(change.date);
+        if (change.date === session.getState().date) void session.refreshRemote();
       } catch {
         // Ignore malformed events and let EventSource reconnect normally.
       }
     };
     return () => events.close();
-  }, [loadReferences, online, refreshRemote]);
-
-  useEffect(() => {
-    const handleOnline = () => { setOnline(true); syncPending(); };
-    const handleOffline = () => { setOnline(false); setSaveState((state) => state === "saved" ? state : "offline"); };
-    if (navigator.onLine) syncPending();
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => { window.removeEventListener("online", handleOnline); window.removeEventListener("offline", handleOffline); };
-  }, [syncPending]);
+  }, [loadReferences, online, session]);
 
   useEffect(() => {
     const dateFromUrl = () => new URLSearchParams(window.location.search).get("date");
     const initial = dateFromUrl();
     if (parseIso(initial)) {
-      setSelected(initial!);
+      void session.open(initial!);
       setMonth(new Date(fromIso(initial!).getFullYear(), fromIso(initial!).getMonth(), 1));
-    } else window.history.replaceState({ date: today }, "", `?date=${today}`);
+    } else {
+      window.history.replaceState({ date: today }, "", `?date=${today}`);
+      void session.open(today);
+    }
 
     const onPopState = () => {
       const date = dateFromUrl();
       const parsed = parseIso(date);
       const next = parsed ? date! : today;
       if (!parsed) window.history.replaceState({ date: today }, "", `?date=${today}`);
-      setSelected(next);
+      void session.open(next);
       setMonth(new Date(fromIso(next).getFullYear(), fromIso(next).getMonth(), 1));
       setView("rich");
       setShowCalendar(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [today]);
+  }, [session, today]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    serverContentRef.current = null;
-    setRemoteUpdate(null);
     setLocationState("idle");
     setLocationMessage("");
     setShowAllMemories(false);
-    loadEntry(selected, controller.signal);
-    return () => controller.abort();
-  }, [loadEntry, selected]);
+  }, [selected]);
 
   useEffect(() => {
     if (locationState !== "added") return;
@@ -780,47 +426,8 @@ export default function Journal() {
     return () => window.clearTimeout(timer);
   }, [openPhoto, lightboxPhotos]);
 
-  useEffect(() => { loadCalendar(month); }, [loadCalendar, month]);
-
-  useEffect(() => {
-    if (!settings?.autoSave || !dirty || remoteUpdate) return;
-    const timer = window.setTimeout(() => persistEntry(selected, entry.content, entry), 850);
-    return () => window.clearTimeout(timer);
-  }, [dirty, entry, persistEntry, remoteUpdate, selected, settings?.autoSave]);
-
-  useEffect(() => {
-    const saveWithKeyboard = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "s" || (!event.ctrlKey && !event.metaKey) || event.altKey) return;
-      event.preventDefault();
-      if (loading || saveStateRef.current === "saving") return;
-      void persistEntry(selectedRef.current, entryRef.current.content, entryRef.current);
-    };
-    window.addEventListener("keydown", saveWithKeyboard);
-    return () => window.removeEventListener("keydown", saveWithKeyboard);
-  }, [loading, persistEntry]);
-
-  // Mobile browsers can end a page without warning once it is hidden, so writing
-  // is sent then instead of after the autosave pause.
-  useEffect(() => {
-    const flush = () => {
-      const date = selectedRef.current;
-      const current = entryRef.current;
-      if (!dirtyRef.current || !autoSaveRef.current || remoteUpdateRef.current || latestSaveRef.current.get(date) === current.content) return;
-      void persistEntry(date, current.content, current);
-    };
-    const flushWhenHidden = () => { if (document.visibilityState === "hidden") flush(); };
-    const confirmUnsaved = (event: BeforeUnloadEvent) => {
-      if (dirtyRef.current && !autoSaveRef.current) event.preventDefault();
-    };
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", flushWhenHidden);
-    window.addEventListener("beforeunload", confirmUnsaved);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", flushWhenHidden);
-      window.removeEventListener("beforeunload", confirmUnsaved);
-    };
-  }, [persistEntry]);
+  // Also after Pending Entries have been sent; moving between months sends nothing.
+  useEffect(() => { loadCalendar(month); }, [loadCalendar, month, editing.syncRevision]);
 
   const resizeSourceEditor = useCallback((target?: HTMLTextAreaElement | null) => {
     const editor = target ?? sourceEditorRef.current;
@@ -855,38 +462,30 @@ export default function Journal() {
   }, [resizeSourceEditor, view]);
 
   function changeContent(content: string) {
+    const { date, entry: current } = session.getState();
     const shouldAddLocation = Boolean(
       settings?.autoLocation
-      && !entryRef.current.exists
-      && !entryRef.current.content.trim()
+      && !current.exists
+      && !current.content.trim()
       && content.trim()
-      && !autoLocationAttemptedRef.current.has(selectedRef.current),
+      && !autoLocationAttemptedRef.current.has(date),
     );
-    // Requests in flight are answered from these refs, and React renders too late
-    // to tell them a keystroke has already happened.
-    entryRef.current = { ...entryRef.current, content };
-    dirtyRef.current = true;
-    // With autosave off, writing is only sent when the user saves, so it is not
-    // queued for the next sync either; leaving the page asks first instead.
-    if (autoSaveRef.current) cachePendingContent(selectedRef.current, entryRef.current, content);
-    setEntry((current) => ({ ...current, content }));
-    setDirty(true);
-    setSaveState("unsaved");
+    session.edit(content);
     if (shouldAddLocation) {
-      autoLocationAttemptedRef.current.add(selectedRef.current);
+      autoLocationAttemptedRef.current.add(date);
       void addLocation(true);
     }
   }
 
   function choose(date: string, updateHistory = true) {
-    if (dirty) persistEntry(selected, entry.content, entry);
+    // Opening a Day sends what is unsaved on the one being left.
+    void session.open(date);
     if (date === selected) {
       const current = fromIso(date);
       setMonth(new Date(current.getFullYear(), current.getMonth(), 1));
       setShowCalendar(false);
       return;
     }
-    setSelected(date);
     setMonth(new Date(fromIso(date).getFullYear(), fromIso(date).getMonth(), 1));
     setView("rich");
     setShowCalendar(false);
@@ -900,7 +499,7 @@ export default function Journal() {
   }
 
   async function uploadFile(file: File): Promise<AttachmentSummary | null> {
-    if (!navigator.onLine) { setSaveState("offline"); return null; }
+    if (!navigator.onLine) return null;
     const data = new FormData();
     data.append("file", file);
     const response = await fetch("/api/uploads", { method: "POST", body: data });
@@ -915,7 +514,7 @@ export default function Journal() {
   }
 
   async function addLocation(automatic = false) {
-    autoLocationAttemptedRef.current.add(selectedRef.current);
+    autoLocationAttemptedRef.current.add(session.getState().date);
     if (!window.isSecureContext || !("geolocation" in navigator)) {
       setLocationState("error");
       setLocationMessage(`${automatic ? "Couldn’t add location automatically. " : ""}Location requires HTTPS and a browser with location access.`);
@@ -936,7 +535,7 @@ export default function Journal() {
       const response = await fetch(`/api/location?${query}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Location lookup failed.");
-      changeContent(setLocationFrontMatter(entryRef.current.content, result.label));
+      changeContent(setLocationFrontMatter(session.getState().entry.content, result.label));
       setLocationState("added");
       setLocationMessage(result.label);
     } catch (error) {
@@ -1049,38 +648,14 @@ export default function Journal() {
   }
 
   async function signOut() {
-    // Writing still waiting is sent while the session can still save it.
-    if (dirtyRef.current) await persistEntry(selectedRef.current, entryRef.current.content, entryRef.current);
-    if (navigator.onLine) await syncPending();
-    const unsynced = cachedEntryDates().filter((date) => readCachedEntry(date)?.pending);
-    if (unsynced.length && !window.confirm(`${unsynced.length === 1 ? "1 entry hasn’t" : `${unsynced.length} entries haven’t`} synced yet. Sign out anyway? Unsynced writing stays on this device and syncs after you sign in again.`)) return;
-    try { await unsubscribeCurrentDevice(); } catch { /* Signing out still clears the authenticated session. */ }
-    await fetch("/api/auth/logout", { method: "POST" });
-    await clearPrivateCache();
-    location.reload();
-  }
-
-  function acceptRemoteUpdate() {
-    if (!remoteUpdate) return;
-    latestSaveRef.current.delete(selected);
-    cacheEntry(selected, remoteUpdate, false);
-    serverContentRef.current = remoteUpdate.content;
-    setEntry(remoteUpdate);
-    setDirty(false);
-    setSaveState("saved");
-    setRemoteUpdate(null);
-  }
-
-  function keepLocalUpdate() {
-    if (!remoteUpdate) return;
-    // Keeping this copy is an explicit choice to replace the one just shown, so the
-    // save is made on top of that version.
-    const current = { ...entryRef.current, version: remoteUpdate.version };
-    cacheEntry(selected, current, true);
-    entryRef.current = current;
-    setEntry(current);
-    setRemoteUpdate(null);
-    void persistEntry(selected, current.content, current);
+    const signedOutOfJournal = await session.signOut({
+      confirmUnsynced: (count) => window.confirm(`${count === 1 ? "1 entry hasn’t" : `${count} entries haven’t`} synced yet. Sign out anyway? Unsynced writing stays on this device and syncs after you sign in again.`),
+      logout: async () => {
+        try { await unsubscribeCurrentDevice(); } catch { /* Signing out still clears the authenticated session. */ }
+        await fetch("/api/auth/logout", { method: "POST" });
+      },
+    });
+    if (signedOutOfJournal) location.reload();
   }
 
   const statusCopy: Record<SaveState, string> = {
@@ -1142,7 +717,7 @@ export default function Journal() {
         </div>}
         {remoteUpdate && <section className="sync-conflict" role="alert">
           <div><strong>This entry changed somewhere else.</strong><span>Choose which version to keep before continuing.</span></div>
-          <div><button type="button" className="text-button" onClick={keepLocalUpdate}>Keep mine</button><button type="button" className="save-button" onClick={acceptRemoteUpdate}>Load newer version</button></div>
+          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>Load newer version</button></div>
         </section>}
         <header className="entry-header">
           <div className="date-navigation">
@@ -1201,7 +776,7 @@ export default function Journal() {
             </div>}
           </div>
           <button className={`command-icon-button ${focusMode ? "active" : ""}`} type="button" aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"} title={focusMode ? "Exit focus mode" : "Focus mode"} aria-pressed={focusMode} onClick={() => { setFocusMode((value) => !value); setShowTools(false); }}><CommandIcon name="focus" /></button>
-          <button className={`save-control compact ${saveState}`} type="button" title="Save entry (Ctrl+S or Cmd+S)" aria-live="polite" onClick={() => persistEntry(selected, entry.content, entry)} disabled={saveState === "saving"}><i aria-hidden="true" /><span>{statusCopy[saveState]}</span></button>
+          <button className={`save-control compact ${saveState}`} type="button" title="Save entry (Ctrl+S or Cmd+S)" aria-live="polite" onClick={() => { void session.save(); }} disabled={saveState === "saving"}><i aria-hidden="true" /><span>{statusCopy[saveState]}</span></button>
         </div>
         {showOutline && <nav className="editor-popover outline-panel" aria-label="Entry outline">
           {outline.map((heading) => <button type="button" key={`${heading.line}-${heading.text}`} style={{ "--outline-level": heading.level } as React.CSSProperties} onClick={() => { setView("rich"); setOutlineJump(heading.line); setShowOutline(false); }}>{heading.text}</button>)}
@@ -1214,7 +789,7 @@ export default function Journal() {
           <button className="template-button" type="button" onClick={() => changeContent(entry.template)}>Start with your template →</button>
         )}
         <div className={`editor-frame ${loading ? "loading" : ""}`}>
-          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} entryDate={selected} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushDirtyEntry} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
+          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} entryDate={selected} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
         </div>
         </div>
         <aside className="entry-context-column" aria-label="Daily activity and memories">
@@ -1250,7 +825,7 @@ export default function Journal() {
         onRestore={restoreRevision}
       />}
 
-      <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={appendAttachments} onBeforeNavigate={flushDirtyEntry} />
+      <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={appendAttachments} onBeforeNavigate={flushBeforeNavigating} />
 
       {openPhoto && <PhotoLightbox
         photo={openPhoto}

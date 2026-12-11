@@ -246,3 +246,44 @@ test("signing out with unsynced writing asks first and keeps that writing", asyn
   await synced;
   expect((await (await page.request.get(`/api/entries?date=${date}`)).json()).content).toContain("Not synced yet.");
 });
+
+test("browser Back sends writing typed on the day it leaves, even with autosave off", async ({ page }) => {
+  // Without autosave nothing else would send it before the page moves on.
+  expect((await page.request.put("/api/settings", { data: { autoSave: false } })).ok()).toBeTruthy();
+  try {
+    await page.reload();
+    await expect(page.locator(".live-editor-host .cm-editor")).toBeVisible();
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(page).toHaveURL(/date=\d{4}-\d{2}-\d{2}/);
+    const writtenOn = new URL(page.url()).searchParams.get("date")!;
+    await clickAndFocus(page, page.locator(".cm-line").last());
+    await page.keyboard.type("Typed just before Back.");
+    const sent = page.waitForResponse((response) => response.url().includes(`/api/entries?date=${writtenOn}`) && response.request().method() === "PUT" && response.ok());
+    await page.goBack();
+    await sent;
+    expect((await (await page.request.get(`/api/entries?date=${writtenOn}`)).json()).content).toContain("Typed just before Back.");
+  } finally {
+    await page.request.put("/api/settings", { data: { autoSave: true } });
+  }
+});
+
+test("changing the calendar month does not send Pending writing again", async ({ page, browserName }) => {
+  const date = syncDate(browserName);
+  let attempts = 0;
+  await page.route(`**/api/entries?date=${date}`, (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    attempts += 1;
+    return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
+  });
+  await clickAndFocus(page, page.locator(".cm-line").last());
+  await page.keyboard.type("Waiting to be sent.");
+  await expect(page.locator(".save-control")).toHaveText("Saved offline");
+  const sentBefore = attempts;
+  for (const label of ["Next month", "Next month", "Previous month"]) {
+    const calendar = page.waitForResponse((response) => response.url().includes("/api/calendar?month="));
+    await page.locator(".widget-calendar").getByRole("button", { name: label }).click();
+    await calendar;
+  }
+  await page.waitForTimeout(500);
+  expect(attempts).toBe(sentBefore);
+});
