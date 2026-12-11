@@ -2,6 +2,8 @@
 // against a data directory shaped like a real journal. The e2e suite runs a dev
 // server with tidy fixtures, which is how two regressions reached deployments:
 // pages prerendered at build time, and macOS metadata files read as entries.
+// It also covers Import: dated files placed in the data directory by hand are
+// not Entries until the Import command brings them in.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,10 +19,15 @@ const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
 const dataDir = path.join(root, ".test-data", "production");
 const password = "paralog-production-test";
 let server;
+let serverOutput = "";
 let base;
 let cookie = "";
 let provider;
 const oidcClient = { clientId: "paralog", clientSecret: "paralog-client-secret" };
+// The Import command is bundled next to the standalone server, as in the Docker image.
+const standalone = path.join(root, ".next", "standalone");
+const importCommand = path.join(standalone, "import.mjs");
+const externalSource = path.join(root, ".test-data", "production-import-source");
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -56,10 +63,40 @@ function seed() {
   write(".DS_Store", appleDouble);
   write(".git/2016-10-23.md", "Tooling, not a journal entry.\n");
   write(".obsidian/2016-10-24.md", "Editor state, not a journal entry.\n");
-  // The same day in an old save format and the current one; the newer copy wins.
+  write("2018/05-May/2018-05-06-Sunday.md", "The Entry for May sixth.\n");
+}
+
+// Files that arrive after the journal exists: an older copy of a Day that already
+// has an Entry, and writing placed by hand outside the Save format.
+function placeFilesByHand() {
+  const older = new Date("2020-01-01T00:00:00Z");
   write("imported/2018-05-06.md", "An older copy of May sixth.\n", older);
-  write("2018/05-May/2018-05-06-Sunday.md", "The newest copy of May sixth.\n");
   write("notes/2019-07-04.md", "Dropped in by hand, outside the save format.\n", older);
+  write("old/2019-07-04.md", "A second file for the same day.\n", older);
+}
+
+// Every file in the data directory except the index, to show a command wrote nothing.
+function snapshot(directory = dataDir) {
+  const files = {};
+  const walk = (current) => {
+    for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+      const file = path.join(current, item.name);
+      if (item.isDirectory()) walk(file);
+      else if (!item.name.startsWith("journal.db")) files[path.relative(directory, file)] = `${fs.statSync(file).size}:${fs.statSync(file).mtimeMs}`;
+    }
+  };
+  walk(directory);
+  return files;
+}
+
+function runImport(args, expectedStatus = 0, dataDirectory = dataDir) {
+  const result = spawnSync(process.execPath, ["--no-warnings", importCommand, ...args], {
+    cwd: standalone,
+    encoding: "utf8",
+    env: { ...process.env, NODE_ENV: "production", PARALOG_DATA_DIR: dataDirectory },
+  });
+  assert.equal(result.status, expectedStatus, `import ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
+  return result.stdout.split("\n").filter((line) => !line.startsWith("{"));
 }
 
 async function request(pathname, init = {}) {
@@ -72,22 +109,16 @@ async function json(pathname, init) {
   return response.json();
 }
 
-before(async () => {
-  // Docker builds the image before any secret exists, so the build must not
-  // see the password a deployment will run with.
+async function startServer() {
   const env = { ...process.env, NODE_ENV: "production" };
   delete env.PARALOG_PASSWORD;
   delete env.PARALOG_AUTH_SECRET;
-  const build = spawnSync(process.execPath, [next, "build"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
-  assert.equal(build.status, 0, "next build failed");
-
-  seed();
-  provider = await startFakeOidcProvider(oidcClient);
+  serverOutput = "";
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, [next, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: root,
-    stdio: ["ignore", process.env.PARALOG_TEST_SERVER_LOG ? "inherit" : "ignore", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"],
     env: {
       ...env,
       PARALOG_DATA_DIR: dataDir,
@@ -100,6 +131,10 @@ before(async () => {
       PARALOG_OIDC_SUBJECT: "owner-id",
     },
   });
+  server.stdout.on("data", (chunk) => {
+    serverOutput += chunk;
+    if (process.env.PARALOG_TEST_SERVER_LOG) process.stdout.write(chunk);
+  });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
       if ((await fetch(base, { signal: AbortSignal.timeout(1_000) })).ok) return;
@@ -107,10 +142,35 @@ before(async () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error("The production server did not start.");
+}
+
+async function stopServer() {
+  if (!server || server.exitCode !== null) return;
+  const exited = new Promise((resolve) => server.once("exit", resolve));
+  server.kill();
+  await exited;
+}
+
+before(async () => {
+  // Docker builds the image before any secret exists, so the build must not
+  // see the password a deployment will run with.
+  const env = { ...process.env, NODE_ENV: "production" };
+  delete env.PARALOG_PASSWORD;
+  delete env.PARALOG_AUTH_SECRET;
+  const build = spawnSync(process.execPath, [next, "build"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
+  assert.equal(build.status, 0, "next build failed");
+
+  const { buildImport } = await import("./build-import.mjs");
+  await buildImport(importCommand);
+
+  seed();
+  provider = await startFakeOidcProvider(oidcClient);
+  await startServer();
 }, { timeout: 300_000 });
 
 after(() => {
   server?.kill();
+  fs.rmSync(externalSource, { recursive: true, force: true });
   provider?.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
@@ -142,19 +202,166 @@ test("hidden files and folders never become entries", async () => {
   assert.deepEqual((await json("/api/search?q=dropbox")).results, []);
 });
 
-test("a day saved in two places opens the newest copy, and edits stay in the file they came from", async () => {
-  assert.equal((await json("/api/entries?date=2018-05-06")).content, "The newest copy of May sixth.\n");
+const putEntry = (date, content, baseVersion) => json(`/api/entries?date=${date}`, {
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ content, baseVersion }),
+});
 
-  const manual = await json("/api/entries?date=2019-07-04");
-  assert.equal(manual.content, "Dropped in by hand, outside the save format.\n");
-  const saved = await json("/api/entries?date=2019-07-04", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: "Edited in the app.", baseVersion: manual.version }),
-  });
+test("dated files placed in the data directory are not Entries, and the next start says how many", async () => {
+  placeFilesByHand();
+  const unseen = async () => {
+    assert.deepEqual((await json("/api/calendar?month=2019-07")).dates, []);
+    const entry = await json("/api/entries?date=2019-07-04");
+    assert.equal(entry.exists, false);
+    assert.equal(entry.content, "");
+    assert.deepEqual((await json("/api/search?q=by+hand")).results, []);
+    assert.equal((await json("/api/entries?date=2018-05-06")).content, "The Entry for May sixth.\n");
+  };
+  await unseen();
+
+  await stopServer();
+  await startServer();
+  assert.match(serverOutput, /2 dated Markdown files are in .+ but not in the journal\. Run the Import command/);
+  assert.doesNotMatch(serverOutput, /rebuilt the journal index/);
+  await unseen();
+});
+
+test("Import --dry-run reports the plan and writes nothing", async () => {
+  const before = snapshot();
+  const output = runImport([dataDir, "--dry-run"]);
+  assert.match(output.join("\n"), /Dry run: nothing was written/);
+  assert.ok(output.some((line) => /^Would import {2}2019-07-04 {2}notes\/2019-07-04\.md -> 2019\/07-July\/2019-07-04-Thursday\.md$/.test(line)), output.join("\n"));
+  assert.ok(output.some((line) => /^Would import 1 Entry\.$/.test(line)));
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual((await json("/api/calendar?month=2019-07")).dates, []);
+});
+
+test("Import copies hand-placed files into the Save format, skips and reports the rest, and leaves existing Entries alone", async () => {
+  const original = path.join(dataDir, "notes/2019-07-04.md");
+  const originalStat = fs.statSync(original);
+  const entryFile = path.join(dataDir, "2018/05-May/2018-05-06-Sunday.md");
+  const entryBefore = fs.statSync(entryFile);
+
+  const output = runImport([dataDir]);
+  const report = output.join("\n");
+  assert.ok(output.some((line) => /^Imported {2}2019-07-04 {2}notes\/2019-07-04\.md -> 2019\/07-July\/2019-07-04-Thursday\.md$/.test(line)), report);
+  assert.match(report, /^Imported 1 Entry\.$/m);
+  const skipped = (file, reason) => assert.ok(output.some((line) => line.startsWith("Skipped") && line.includes(` ${file}: `) && line.endsWith(reason)), `${file} was not reported as skipped (${reason})\n${report}`);
+  skipped(".git/", "hidden file or folder");
+  skipped(".obsidian/", "hidden file or folder");
+  skipped("2016/10-October/._2016-10-22-Saturday.md", "hidden file or folder");
+  skipped("2017/02-February/._2017-02-10-Friday.md", "hidden file or folder");
+  skipped("imported/2018-05-06.md", "that Day already has an Entry");
+  skipped("2018/05-May/2018-05-06-Sunday.md", "that Day already has an Entry");
+  skipped("old/2019-07-04.md", "an earlier file in this Import already claimed that Day");
+
+  // The copy is the Entry; the original is exactly as it was.
+  assert.equal(fs.readFileSync(path.join(dataDir, "2019/07-July/2019-07-04-Thursday.md"), "utf8"), "Dropped in by hand, outside the save format.\n");
+  assert.equal(fs.readFileSync(original, "utf8"), "Dropped in by hand, outside the save format.\n");
+  assert.equal(fs.statSync(original).mtimeMs, originalStat.mtimeMs);
+  assert.equal(fs.readFileSync(path.join(dataDir, "old/2019-07-04.md"), "utf8"), "A second file for the same day.\n");
+  assert.deepEqual((await json("/api/calendar?month=2019-07")).dates, ["2019-07-04"]);
+  const entry = await json("/api/entries?date=2019-07-04");
+  assert.equal(entry.exists, true);
+  assert.equal(entry.content, "Dropped in by hand, outside the save format.\n");
+  assert.deepEqual((await json("/api/search?q=by+hand")).results.map((result) => result.date), ["2019-07-04"]);
+
+  // A Day that already had an Entry keeps its writing and its Revisions.
+  assert.equal((await json("/api/entries?date=2018-05-06")).content, "The Entry for May sixth.\n");
+  assert.equal(fs.statSync(entryFile).mtimeMs, entryBefore.mtimeMs);
+  assert.deepEqual((await json("/api/revisions?date=2018-05-06")).revisions, []);
+
+  // Hidden and AppleDouble files never became Entries.
+  assert.deepEqual((await json("/api/calendar?month=2016-10")).dates, ["2016-10-22"]);
+  assert.deepEqual((await json("/api/calendar?month=2017-02")).dates, []);
+  assert.deepEqual((await json("/api/search?q=dropbox")).results, []);
+
+  // Running it again changes nothing: every Day now has an Entry.
+  const after = snapshot();
+  assert.match(runImport([dataDir]).join("\n"), /^Imported 0 Entries\.$/m);
+  assert.deepEqual(snapshot(), after);
+
+  // Edits go to the Entry's copy in the Save format; the original is never touched again.
+  const saved = await putEntry("2019-07-04", "Edited in the app.", entry.version);
   assert.equal(saved.saved, true);
-  assert.equal(fs.readFileSync(path.join(dataDir, "notes/2019-07-04.md"), "utf8"), "Edited in the app.\n");
-  assert.equal(fs.existsSync(path.join(dataDir, "2019/07-July/2019-07-04-Thursday.md")), false);
+  assert.equal(fs.readFileSync(path.join(dataDir, "2019/07-July/2019-07-04-Thursday.md"), "utf8"), "Edited in the app.\n");
+  assert.equal(fs.readFileSync(original, "utf8"), "Dropped in by hand, outside the save format.\n");
+});
+
+test("Import brings in files from a folder outside the data directory and never changes the source", async () => {
+  fs.rmSync(externalSource, { recursive: true, force: true });
+  const files = {
+    "vault/2020-03-03-Tuesday.md": "From an old vault.\n",
+    "vault/2020-03-03-copy.md": "A copy of the same day.\n",
+    "vault/._2020-03-04.md": appleDouble,
+    "vault/.trash/2020-03-05.md": "Deleted in Obsidian.\n",
+    "vault/readme.md": "Not dated.\n",
+    "vault/2020-13-45.md": "Not a real date.\n",
+    "vault/2018-05-06.md": "Another copy of a Day that has an Entry.\n",
+  };
+  for (const [relative, content] of Object.entries(files)) {
+    const file = path.join(externalSource, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  const before = snapshot(externalSource);
+  const output = runImport([externalSource]).join("\n");
+  assert.match(output, /^Imported {2}2020-03-03 {2}vault\/2020-03-03-Tuesday\.md -> 2020\/03-March\/2020-03-03-Tuesday\.md$/m);
+  assert.match(output, /^Imported 1 Entry\.$/m);
+  assert.match(output, /vault\/2020-03-03-copy\.md: an earlier file in this Import already claimed that Day/);
+  assert.match(output, /vault\/2020-13-45\.md: the date in the file name is not a real calendar date/);
+  assert.match(output, /vault\/readme\.md: no YYYY-MM-DD date in the file name/);
+  assert.match(output, /vault\/\.trash\/: hidden file or folder/);
+  assert.match(output, /vault\/2018-05-06\.md: that Day already has an Entry/);
+  assert.deepEqual(snapshot(externalSource), before);
+  assert.deepEqual((await json("/api/calendar?month=2020-03")).dates, ["2020-03-03"]);
+  assert.equal((await json("/api/entries?date=2020-03-03")).content, "From an old vault.\n");
+  assert.equal((await json("/api/entries?date=2018-05-06")).content, "The Entry for May sixth.\n");
+
+  assert.match(runImport([path.join(externalSource, "missing")], 1).join("\n"), /^$/);
+  runImport([], 2);
+});
+
+test("Import works on a fresh data directory whose source folder sits inside it, as in Docker", () => {
+  const fresh = path.join(root, ".test-data", "production-fresh");
+  fs.rmSync(fresh, { recursive: true, force: true });
+  try {
+    fs.mkdirSync(path.join(fresh, "import"), { recursive: true });
+    fs.writeFileSync(path.join(fresh, "import", "2022-02-02.md"), "Waiting in the import folder.\n");
+    const dry = runImport([path.join(fresh, "import"), "--dry-run"], 0, fresh).join("\n");
+    assert.match(dry, /^Would import 1 Entry\.$/m);
+    assert.equal(fs.existsSync(path.join(fresh, "journal.db")), false, "a dry run created journal.db");
+    assert.match(runImport([path.join(fresh, "import")], 0, fresh).join("\n"), /^Imported 1 Entry\.$/m);
+    assert.equal(fs.readFileSync(path.join(fresh, "2022/02-February/2022-02-02-Wednesday.md"), "utf8"), "Waiting in the import folder.\n");
+    assert.equal(fs.readFileSync(path.join(fresh, "import", "2022-02-02.md"), "utf8"), "Waiting in the import folder.\n");
+  } finally {
+    fs.rmSync(fresh, { recursive: true, force: true });
+  }
+});
+
+test("an Entry saved under an earlier Save format stays readable and editable, and edits made on disk reach it", async () => {
+  const settings = (saveFormat) => json("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ saveFormat }) });
+  await settings("YYYY-MM-DD.md");
+  try {
+    const earlier = await json("/api/entries?date=2016-10-22");
+    assert.equal(earlier.content, "The real entry for October twenty-second.\n");
+    await putEntry("2016-10-22", "Still in the old place.", earlier.version);
+    assert.equal(fs.readFileSync(path.join(dataDir, "2016/10-October/2016-10-22-Saturday.md"), "utf8"), "Still in the old place.\n");
+    assert.equal(fs.existsSync(path.join(dataDir, "2016-10-22.md")), false);
+
+    // A new Day follows the new Save format.
+    await putEntry("2021-01-01", "A new year.");
+    assert.equal(fs.readFileSync(path.join(dataDir, "2021-01-01.md"), "utf8"), "A new year.\n");
+
+    // Editing an Entry's file directly still shows up when the Entry is read.
+    fs.writeFileSync(path.join(dataDir, "2016/10-October/2016-10-22-Saturday.md"), "Changed by another editor.\n");
+    const edited = await json("/api/entries?date=2016-10-22");
+    assert.equal(edited.content, "Changed by another editor.\n");
+    assert.notEqual(edited.version, earlier.version);
+  } finally {
+    await settings("YYYY/MM-MMMM/YYYY-MM-DD-dddd.md");
+  }
 });
 
 // Follows the Pocket ID round trip the way a browser would, and answers where it
@@ -238,4 +445,20 @@ test("losing access in Pocket ID signs every device out at the next daily check"
   assert.equal(await calendarStatus(session), 401);
   assert.equal(await calendarStatus(cookie), 401, "a password session survived");
   provider.state.revoked = false;
+});
+
+// Runs after the Pocket ID tests: it deletes journal.db, which holds the sign-in state.
+test("losing journal.db and restarting rebuilds the calendar from the Markdown files", async () => {
+  await stopServer();
+  for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(path.join(dataDir, `journal.db${suffix}`), { force: true });
+  await startServer();
+  assert.match(serverOutput, /rebuilt the journal index from \d+ Markdown files because it was empty/);
+  const login = await request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+  cookie = login.headers.get("set-cookie").split(";")[0];
+  assert.deepEqual((await json("/api/calendar?month=2016-10")).dates, ["2016-10-22"]);
+  assert.deepEqual((await json("/api/calendar?month=2017-02")).dates, []);
+  assert.deepEqual((await json("/api/calendar?month=2019-07")).dates, ["2019-07-04"]);
+  assert.equal((await json("/api/entries?date=2019-07-04")).content, "Edited in the app.\n");
+  assert.equal((await json("/api/entries?date=2020-03-03")).content, "From an old vault.\n");
+  assert.deepEqual((await json("/api/search?q=dropbox")).results, []);
 });

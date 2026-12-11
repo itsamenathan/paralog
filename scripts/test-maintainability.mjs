@@ -21,6 +21,7 @@ import { cleanSchedule, validTimezone } from "../lib/notifications/validation.ts
 import { attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../lib/attachment-references.ts";
 import { entryNeedsContentIndex } from "../lib/content-index-state.ts";
 import { entryFileDate, preferredEntryFile } from "../lib/entry-files.ts";
+import { isRealDate, planImport } from "../lib/entry-import.ts";
 import { clearLoginFailures, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, loginClient, loginRetryAfter, recordLoginFailure } from "../lib/login-throttle.ts";
 import { writeFileAtomic } from "../lib/atomic-file.ts";
 import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken } from "../lib/session-token.ts";
@@ -559,6 +560,34 @@ test("entry files are dated Markdown files that are not hidden", () => {
   for (const name of ["._2016-10-22-Saturday.md", ".2016-10-22.md", "2016-10-22.txt", "2016-10-22.md.swp", "notes.md"]) {
     assert.equal(entryFileDate(name), null);
   }
+});
+
+test("Import plans one Entry per Day and skips everything it cannot safely bring in", () => {
+  const files = [
+    "notes/2019-07-04.md",
+    "backup/2019-07-04-copy.md",
+    "2018/05-May/2018-05-06-Sunday.md",
+    "2018/03-March/2018-03-01.md",
+    "._2016-10-22-Saturday.md",
+    "diary/readme.md",
+    "diary/2019-02-30.md",
+  ];
+  const plan = planImport(files, (date) => date === "2018-05-06");
+  // The first file in path order claims a Day; a Day that has an Entry is never imported over.
+  assert.deepEqual(plan.imports, [
+    { relativePath: "2018/03-March/2018-03-01.md", date: "2018-03-01" },
+    { relativePath: "backup/2019-07-04-copy.md", date: "2019-07-04" },
+  ]);
+  assert.deepEqual(plan.skipped.map((skip) => [skip.relativePath, skip.reason]).sort(), [
+    ["._2016-10-22-Saturday.md", "hidden"],
+    ["2018/05-May/2018-05-06-Sunday.md", "day-has-entry"],
+    ["diary/2019-02-30.md", "invalid-date"],
+    ["diary/readme.md", "no-date"],
+    ["notes/2019-07-04.md", "same-day-in-import"],
+  ]);
+  assert.deepEqual(planImport([...files].reverse(), (date) => date === "2018-05-06").imports, plan.imports);
+  assert.equal(isRealDate("2020-02-29"), true);
+  assert.equal(isRealDate("2019-02-29"), false);
 });
 
 test("login attempts are limited per client over a rolling window", () => {
