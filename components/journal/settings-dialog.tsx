@@ -66,7 +66,7 @@ export function SettingsDialog({
       <label className="toggle-setting"><input type="checkbox" checked={settings.vimMode} onChange={(event) => onChange({ ...settings, vimMode: event.target.checked })} /><span><b>Vim keybindings</b><small>Enable Normal, Insert, and Visual modes in the Live Preview editor on desktop. Mobile always uses standard editing.</small></span></label>
       <NotificationPreferences settings={settings} onChange={onChange} />
       <section className="maintenance-settings">
-        <div><p className="eyebrow">DATA MAINTENANCE</p><h3>Rebuild indexes</h3><p>Rescan every Markdown entry for attachments, hashtags, and people. Journal files and uploads are never modified.</p></div>
+        <div><p className="eyebrow">DATA MAINTENANCE</p><h3>Rebuild indexes</h3><p>Rescan the data directory: dated Markdown files are added as entries, and attachments, hashtags, and people are refreshed. Journal files and uploads are never modified.</p></div>
         <button type="button" disabled={!online || reindexState === "running"} onClick={() => void reindex()}>{reindexState === "running" ? "Rebuilding…" : "Rebuild indexes"}</button>
         {reindexMessage && <p className={`maintenance-message ${reindexState}`} role="status">{reindexMessage}</p>}
       </section>

@@ -7,8 +7,7 @@ import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
 import { ownWordCount } from "@/lib/own-words";
-import { discoverEntries } from "./discovery";
-import { currentEntryPath, entryPath } from "./paths";
+import { currentEntryPath, indexedEntryPath } from "./paths";
 import { settings } from "./settings";
 import { indexEntryContent } from "./content-index";
 
@@ -31,11 +30,12 @@ export function entryVersion(content: string | null) {
 const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `${content}\n`;
 
 export function getEntry(date: string) {
-  discoverEntries();
+  // Only the index says which file holds a Day's Entry; a dated file that is not
+  // in the index is not an Entry until it is imported.
   const currentTemplate = settings().template;
-  const row = db().select({ path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).where(eq(entries.date, date)).get();
-  const filePath = row?.path || entryPath(date);
-  const exists = fs.existsSync(filePath);
+  const filePath = indexedEntryPath(date);
+  const exists = filePath !== null;
+  const row = exists ? db().select({ startingTemplate: entries.startingTemplate }).from(entries).where(eq(entries.date, date)).get() : undefined;
   const content = exists ? fs.readFileSync(filePath, "utf8") : "";
   const previousYears = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries)
     .where(and(like(entries.date, `____-${date.slice(5)}`), lt(entries.date, date)))
@@ -90,7 +90,6 @@ export function saveEntry(date: string, content: string, baseVersion?: string): 
 }
 
 export function entriesForMonth(month: string) {
-  discoverEntries();
   const currentTemplate = settings().template;
   return db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all().flatMap((row) => {
     if (!fs.existsSync(row.path)) return [];

@@ -25,6 +25,10 @@ run = "npm run test:e2e"
 description = "Build like the Docker image and check the production server against realistic journal data"
 run = "npm run test:production"
 
+[tasks.import]
+description = "Import dated Markdown files from a folder into the journal: mise run import -- <folder> [--dry-run]"
+run = "node scripts/import.mjs"
+
 [tasks.start]
 description = "Serve the production build"
 run = "npm run start"

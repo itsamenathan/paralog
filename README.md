@@ -185,6 +185,32 @@ GitHub documents the available [fine-grained token permissions](https://docs.git
 
 Treat the token like a password: keep it in `.env`, never commit it, and restart Paralog after changing it. Leave `PARALOG_GITHUB_TOKEN` unset to disable the GitHub provider.
 
-## Imported files and settings
+## Importing existing writing
 
-Paralog discovers Markdown files added directly under the data directory when their filename includes `YYYY-MM-DD`, so entries using the default format appear without an import step. In Settings, change the path format with tokens such as `YYYY`, `MM`, `MMMM`, `DD`, and `dddd`, and set a Markdown template for new entries. Changing the format affects future saves only; existing files remain in place and are still discovered.
+Paralog does not pick up Markdown files that are simply dropped into the data directory. Entries are created by the editor, and existing writing is brought in once with the **Import** command. Import reads a folder, finds Markdown files whose name includes `YYYY-MM-DD`, and copies each one to the Save format location for that day, where it becomes the day's entry. The files in the source folder are never changed or deleted.
+
+```bash
+mise run import -- ~/old-journal --dry-run   # list what would happen, write nothing
+mise run import -- ~/old-journal
+```
+
+In Docker, put the files in a folder the container can see, for example `./data/import/`, then run the command inside the container (the folder is `/data/import` there):
+
+```bash
+docker compose exec paralog node import.mjs /data/import --dry-run
+docker compose exec paralog node import.mjs /data/import
+```
+
+Import never changes writing that is already in the journal:
+
+- a file for a day that already has an entry is skipped, and so is a second file for the same day in one run (files are taken in path order, so the first one wins);
+- hidden files and folders (macOS `._` files, `.obsidian`, `.git`, `.Trash`), Markdown files without a date in the name, and dates that are not real calendar dates are skipped;
+- every skipped file is listed with the reason, followed by a summary.
+
+Importing does not copy photos or other attachments; only the Markdown is imported. Running Import again is safe: days that now have an entry are skipped.
+
+On startup Paralog logs one line with the number of dated Markdown files in the data directory that are not in the journal, with a pointer back to this command. Nothing is imported automatically. The journal's index is rebuilt from the Markdown files only when `journal.db` is missing or empty, or when you press **Rebuild indexes** in Settings; entries stay readable wherever they are stored, including under an earlier path format, and editing an existing entry's file directly still shows up in the app.
+
+## Settings
+
+In Settings, change the path format (the Save format) with tokens such as `YYYY`, `MM`, `MMMM`, `DD`, and `dddd`, and set a Markdown template for new entries. Changing the format affects future saves only; existing entries stay where they are.

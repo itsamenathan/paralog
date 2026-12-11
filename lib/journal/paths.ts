@@ -5,25 +5,21 @@ import { dataDir, db } from "@/lib/db";
 import { entries } from "@/lib/db/schema";
 import { settings } from "./settings";
 import { resolveEntryPath } from "./path-format";
-import { discoverEntries } from "./discovery";
 
 export function entryPath(date: string) {
   return resolveEntryPath(dataDir, date, settings().saveFormat);
 }
 
-function indexedEntryFile(date: string) {
+export function indexedEntryPath(date: string) {
   const indexed = db().select({ path: entries.path }).from(entries).where(eq(entries.date, date)).get()?.path;
   if (!indexed || !fs.existsSync(indexed)) return null;
   const root = path.resolve(dataDir);
   return path.resolve(indexed).startsWith(`${root}${path.sep}`) ? indexed : null;
 }
 
-// The file that holds a date's entry today. Only entries without a file yet are
-// placed with the configured save format, so editing a day keeps writing to the
-// file it was read from instead of starting a second copy beside it.
+// The file that holds a date's Entry today. Only a Day without an Entry yet is
+// placed with the configured Save format, so editing a Day keeps writing to the
+// file it was read from, including an Entry saved under an earlier Save format.
 export function currentEntryPath(date: string) {
-  const indexed = indexedEntryFile(date);
-  if (indexed) return indexed;
-  discoverEntries();
-  return indexedEntryFile(date) || entryPath(date);
+  return indexedEntryPath(date) || entryPath(date);
 }

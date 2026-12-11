@@ -8,7 +8,7 @@ Paralog is a single-user, self-hosted Next.js journal. The app uses the App Rout
 
 Read [`GLOSSARY.md`](GLOSSARY.md) before changing or naming anything user-facing, and use its terms (**Entry**, **Day**, **Written day**, **Memory**, **Mention**, **Pending**, and so on) in code, UI copy, tests, commits, and issues. Don't drift to the synonyms listed under each term's _Avoid_. Update the glossary when a term is resolved; see [`docs/agents/domain.md`](docs/agents/domain.md) for the rules.
 
-The glossary describes the intended language, which is not always what the code does yet. Known gaps are tracked as issues: #45 (hand-placed files vs. **Import**) and #46 (the "Your archive" widget vs. **Memory**). Until #45 is decided, the storage invariants below still apply.
+The glossary describes the intended language, which is not always what the code does yet; known gaps are tracked as GitHub issues. Hand-placed files are not a supported way to create **Entries**: an **Import** is (see [`docs/adr/0001-import-instead-of-live-discovery.md`](docs/adr/0001-import-instead-of-live-discovery.md)).
 
 ## Product requirements
 
@@ -19,7 +19,7 @@ The glossary describes the intended language, which is not always what the code 
 - Entries are edited as Markdown. The primary editor should render Markdown inline in one Obsidian-like interface, not a split editor/preview layout. Keep a raw Markdown source mode for advanced editing.
 - Saving is debounced/automatic after typing pauses, with a manual Save action still available and visible save feedback.
 - Allow attaching photos and arbitrary documents. Store uploads below the persistent data directory and insert usable Markdown image/link syntax into the entry.
-- Markdown files placed directly into the data directory using the date-bearing filename convention must appear in the calendar and history automatically.
+- Existing dated Markdown writing is brought in with the **Import** command (`mise run import -- <folder> [--dry-run]`, `node import.mjs <folder>` in the Docker image), which copies each file into the **Save format** location. Dated files merely placed in the data directory do not become **Entries**.
 - Protect the single-user app with password authentication, Pocket ID (OpenID Connect) sign-in, or both. Credentials are supplied through environment variables and journal/content APIs must not be usable while unauthenticated.
 - Provide settings for changing the future save path format and defining a global Markdown template for new entries. A template should be easy to apply to a new entry without overwriting existing content.
 - Date selection must update browser history (`?date=YYYY-MM-DD`), and browser Back/Forward must restore the corresponding day, month, and entry.
@@ -35,7 +35,7 @@ The glossary describes the intended language, which is not always what the code 
 - `mise run dev` starts Next.js on `0.0.0.0`.
 - `mise run build` is the required verification command after code changes.
 - `mise run test` runs the unit tests; `mise run test:e2e` runs the Playwright suite against a dev server (set `PARALOG_E2E_PORT` when port 3000 is taken).
-- `mise run test:production` builds the app the way the Docker image does (without credentials) and checks the production server against a data directory with real-world clutter: macOS `._` AppleDouble files, hidden folders, duplicate dates, and hand-placed files. Run it after changes to authentication, page rendering, or entry discovery and storage; the dev-server e2e suite cannot catch prerendered pages or filesystem surprises.
+- `mise run test:production` builds the app the way the Docker image does (without credentials) and checks the production server and the bundled Import command against a data directory with real-world clutter: macOS `._` AppleDouble files, hidden folders, duplicate dates, and hand-placed files that must not appear until imported. Run it after changes to authentication, page rendering, **Import**, or entry storage and indexing; the dev-server e2e suite cannot catch prerendered pages or filesystem surprises.
 - `mise run start` serves the production build.
 - `mise run browser -- <command>` drives the app in a real browser (see Browser testing).
 - `docker compose up --build -d` is the self-hosted deployment path.
@@ -85,7 +85,10 @@ agent-browser close
 - Use `PARALOG_DATA_DIR` for persistent data. It contains `journal.db`, Markdown entries, and `attachments/`.
 - A **Written day** is decided by `ownWordCount` in `lib/own-words.ts`: the body minus **Entry properties** and minus the lines of the **Template** the **Entry** started from. That Template is recorded in `entries.starting_template` on first save (never in the Markdown file) and falls back to the current Template when unrecorded. Use it for every word count that decides "written"; do not add another `split(/\s+/)`.
 - Preserve the configurable save-format tokens in `lib/journal.ts` (`YYYY`, `YY`, `MM`, `M`, `MMMM`, `MMM`, `DD`, `D`, `dddd`, `ddd`).
-- Manually added Markdown files must be discoverable when their filename contains a `YYYY-MM-DD` date. Do not require a database migration/import step for them to appear.
+- An **Entry** is a **Day** with a row in the `entries` index; its recorded path is the file that holds it, including **Entries** saved under an earlier **Save format**. Read paths (editor, calendar, save path, insights, content index) must not scan the data directory.
+- The data directory is scanned for dated Markdown files only by **Import**, an explicit reindex, or to rebuild the index when it is empty (for example `journal.db` is missing). Do not add a scan to a read path to make hand-placed files appear. The server logs one startup line with the count of dated files that are not in the journal; it never imports them.
+- **Import** copies, never moves or edits, files from its source folder, skips hidden files and folders, undated names and any **Day** that already has an **Entry**, and reports every skip. It must write through `saveEntry` so imports are indexed like any save. It is bundled by `scripts/build-import.mjs` (esbuild) so it runs on plain Node in the Docker image; keep the bundle's imports to what the standalone build carries.
+- Editing an existing **Entry**'s file directly still syncs into the open **Entry** (clean entries update; unsaved edits are never overwritten).
 - Keep path traversal protections for configurable paths and file-serving routes.
 - Use `PARALOG_PASSWORD`, `PARALOG_AUTH_SECRET`, and the `PARALOG_OIDC_*` variables (Pocket ID/OpenID Connect sign-in) for authentication configuration; do not hard-code credentials. Pocket ID sign-in admits exactly one provider user ID (`PARALOG_OIDC_SUBJECT`), never a list: Paralog has one owner, not accounts.
 
