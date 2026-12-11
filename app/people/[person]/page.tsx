@@ -2,11 +2,7 @@ import Link from "next/link";
 import Login from "@/components/login";
 import { isAuthenticated, loginOptions } from "@/lib/auth";
 import { entriesMentioning } from "@/lib/journal";
-
-const displayDate = (value: string) => {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date(year, month - 1, day));
-};
+import { displayDate } from "@/components/widgets/date-utils";
 
 export default async function PersonPage({ params }: { params: Promise<{ person: string }> }) {
   if (!await isAuthenticated()) return <Login {...loginOptions()} />;

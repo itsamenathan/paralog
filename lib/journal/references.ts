@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { entries, journalReferencesTable } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
 import { ownWordCount } from "@/lib/own-words";
-import type { JournalReference } from "@/lib/markdown-references";
+import type { JournalReference } from "@/lib/entry-text";
 import { syncEntryContentIndex } from "./content-index";
 import { settings } from "./settings";
 

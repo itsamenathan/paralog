@@ -20,6 +20,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
+import { entryOutline } from "@/lib/entry-text";
 import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
 import { ownWordCount } from "@/lib/own-words";
 import { entryMap, mergeCalendarEntries, type CalendarEntry } from "@/lib/calendar-entries";
@@ -138,16 +139,6 @@ function keepSourceCursorVisible(textarea: HTMLTextAreaElement) {
     const lowerEdge = textarea.scrollTop + visibleHeight - lineHeight * 2;
     if (caretTop > lowerEdge) textarea.scrollTop = caretTop - visibleHeight + lineHeight * 2;
     else if (caretTop < upperEdge) textarea.scrollTop = Math.max(0, caretTop - lineHeight);
-  });
-}
-
-function entryOutline(content: string) {
-  let fenced = false;
-  return content.split("\n").flatMap((line, index) => {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) { fenced = !fenced; return []; }
-    if (fenced) return [];
-    const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*$/);
-    return heading ? [{ line: index + 1, level: heading[1].length, text: heading[2] }] : [];
   });
 }
 

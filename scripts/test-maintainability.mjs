@@ -16,7 +16,7 @@ import { ownWordCount } from "../lib/own-words.ts";
 import { renderEntryPath, resolveEntryPath, validateSaveFormat } from "../lib/journal/path-format.ts";
 import { revisionChanges } from "../lib/journal/revision-diff.ts";
 import { calculateWritingStats, searchJournalDocuments, selectRandomMemory } from "../lib/journal/insight-calculations.ts";
-import { journalReferences } from "../lib/markdown-references.ts";
+import { entryOutline, journalReferences, mentionBeingTyped } from "../lib/entry-text.ts";
 import { localClock, notificationDue } from "../lib/notifications/clock.ts";
 import { cleanSchedule, validTimezone } from "../lib/notifications/validation.ts";
 import { attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../lib/attachment-references.ts";
@@ -28,6 +28,7 @@ import { writeFileAtomic } from "../lib/atomic-file.ts";
 import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken } from "../lib/session-token.ts";
 import { newPending, oidcFingerprint, oidcSetupFromEnv, openPending, redirectUri, safeReturnTo, sealPending, secureCookies } from "../lib/oidc.ts";
 import { indexedJournalReferences } from "../lib/entry-journal-references.ts";
+import { displayDate } from "../components/widgets/date-utils.ts";
 
 test("attachment paths accept supported URLs and reject unsafe destinations", () => {
   assert.equal(attachmentPathFromUrl("/api/files?path=attachments%2F2026%2F07%2Fphoto.png"), "attachments/2026/07/photo.png");
@@ -83,6 +84,87 @@ test("journal reference indexing ignores metadata, code, links, URLs, and HTML",
     { kind: "tag", normalizedName: "visible", displayName: "visible", occurrences: 1 },
     { kind: "person", normalizedName: "person", displayName: "person", occurrences: 1 },
   ]);
+});
+
+// `#foo` and `@foo` written where Markdown does not read them as a Mention.
+const notMentions = [
+  "`#foo` and `@foo` in inline code",
+  "```md\n#foo @foo\n```",
+  "````md\n```\n#foo @foo\n```\n#foo again, still inside the longer fence\n````",
+  "~~~\n#foo\n~~~",
+  "[#foo](https://example.com/@foo)",
+  "https://example.com/#foo",
+  "<!-- #foo -->",
+  "<span>#foo</span>",
+];
+
+test("a Mention inside code, a link, a URL, a comment or HTML is not a Mention in the index or in search", () => {
+  for (const content of notMentions) {
+    assert.deepEqual(indexedJournalReferences(content), [], content);
+    const [result] = searchJournalDocuments([{ date: "2026-07-01", content }], "#foo");
+    assert.ok(!result?.matches.includes("tag"), content);
+    assert.ok(!result?.matches.includes("text"), content);
+    const [person] = searchJournalDocuments([{ date: "2026-07-01", content }], "@foo");
+    assert.ok(!person?.matches.includes("person"), content);
+    assert.ok(!person?.matches.includes("text"), content);
+  }
+});
+
+test("search for a Mention and the Tag index return the same Entries", () => {
+  const documents = [
+    { date: "2026-07-01", content: "A real #foo here." },
+    ...notMentions.map((content, index) => ({ date: `2026-07-${String(index + 2).padStart(2, "0")}`, content })),
+    { date: "2026-07-20", content: "Fence ends early\n````\n```\n#foo\n```\n````\nThen #foo outside." },
+    { date: "2026-07-21", content: "Only #bar." },
+  ];
+  const indexed = documents.filter((document) => indexedJournalReferences(document.content).some((reference) => reference.kind === "tag" && reference.normalizedName === "foo")).map((document) => document.date);
+  const searched = searchJournalDocuments(documents, "#foo", 50).map((result) => result.date).sort();
+  assert.deepEqual(indexed, ["2026-07-01", "2026-07-20"]);
+  assert.deepEqual(searched, indexed);
+});
+
+test("search still matches plain text elsewhere in an Entry", () => {
+  const documents = [{ date: "2026-07-01", content: "Notes on `foo` and a foo bar line." }];
+  assert.deepEqual(searchJournalDocuments(documents, "foo bar")[0].matches, ["text"]);
+});
+
+test("attachment references and the Entry outline follow the same fence rule", () => {
+  const content = [
+    "# Real heading",
+    "````md",
+    "```",
+    "# Inside the longer fence",
+    "[ignored](attachments/inside.txt)",
+    "```",
+    "# Still inside",
+    "[ignored](attachments/still-inside.txt)",
+    "````",
+    "## After the fence",
+    "[kept](attachments/after.txt)",
+    "~~~",
+    "# tilde fenced",
+    "```",
+    "# still tilde fenced",
+    "~~~",
+    "### Last",
+  ].join("\n");
+  assert.deepEqual(entryOutline(content), [
+    { line: 1, level: 1, text: "Real heading" },
+    { line: 10, level: 2, text: "After the fence" },
+    { line: 17, level: 3, text: "Last" },
+  ]);
+  assert.deepEqual([...attachmentReferencesInMarkdown(content)], [["attachments/after.txt", 1]]);
+});
+
+test("editor autocomplete uses the Mention boundaries and name characters", () => {
+  assert.deepEqual(mentionBeingTyped("Met @Nat"), { kind: "person", query: "Nat" });
+  assert.deepEqual(mentionBeingTyped("About (#"), { kind: "tag", query: "" });
+  assert.equal(mentionBeingTyped("mail@exa"), null);
+  assert.equal(mentionBeingTyped("Plain text"), null);
+});
+
+test("every date heading uses one display format", () => {
+  assert.equal(displayDate("2026-07-11"), "Saturday, July 11, 2026");
 });
 
 test("content index state changes for path, timestamp, size, and parser version", () => {

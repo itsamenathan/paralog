@@ -1,9 +1,4 @@
-export type JournalReference = {
-  kind: "tag" | "person";
-  label: string;
-  from: number;
-  to: number;
-};
+import { journalReferences } from "./entry-text.ts";
 
 type MarkdownNode = {
   type: string;
@@ -13,19 +8,6 @@ type MarkdownNode = {
 };
 
 const skippedParents = new Set(["code", "inlineCode", "link", "linkReference", "definition", "html"]);
-const referencePattern = /(^|[\s([{"'.,!?;:>])([#@])([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
-
-export function journalReferences(value: string): JournalReference[] {
-  return [...value.matchAll(referencePattern)].map((match) => {
-    const from = (match.index ?? 0) + match[1].length;
-    return {
-      kind: match[2] === "#" ? "tag" : "person",
-      label: match[3],
-      from,
-      to: from + match[3].length + 1,
-    };
-  });
-}
 
 function linkedText(value: string): MarkdownNode[] {
   const nodes: MarkdownNode[] = [];
