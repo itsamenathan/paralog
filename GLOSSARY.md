@@ -112,7 +112,7 @@ _Avoid_: Skin, color scheme, mode
 
 **Memory**:
 An earlier **Entry**, shown as a short excerpt so the user can revisit it.
-_Avoid_: Flashback, past post
+_Avoid_: Flashback, past post, archive
 
 **On this day**:
 The same month and day in earlier years. It applies to both **Memories** and **Day photos**.
