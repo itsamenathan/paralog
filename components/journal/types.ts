@@ -2,16 +2,7 @@ import type { DayActivity, DayPhoto } from "@/lib/day-activity-types";
 import type { WidgetLayout } from "@/lib/widget-layout";
 import type { WidgetSettings } from "@/lib/widget-settings";
 import type { PropertyIcons } from "@/lib/property-icons";
-import type { Memory, ReferenceSummary } from "@/components/widgets/types";
-
-export type Entry = {
-  content: string;
-  exists: boolean;
-  previousYears: string[];
-  memories: Memory[];
-  template: string;
-  startingTemplate?: string;
-};
+import type { ReferenceSummary } from "@/components/widgets/types";
 
 export type NotificationRule = "always" | "empty";
 export type EntryCursorPlacement = "after-properties" | "end";
@@ -50,15 +41,5 @@ export type RevisionSummary = {
   words: number;
   diff: { additions: number; deletions: number; lines: RevisionDiffLine[] };
 };
-export type SaveState = "saved" | "saving" | "unsaved" | "offline";
-export type CachedEntry = Entry & { pending: boolean; updatedAt: string };
 export type JournalReferences = { tags: ReferenceSummary[]; people: ReferenceSummary[] };
 export type DayContext = { activities: DayActivity[]; photos: DayPhoto[]; photoTotal: number };
-
-export const EMPTY_ENTRY: Entry = {
-  content: "",
-  exists: false,
-  previousYears: [],
-  memories: [],
-  template: "",
-};

@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
 import { ownWordCount } from "@/lib/own-words";
+import { storedMarkdown } from "@/lib/stored-markdown";
 import { currentEntryPath, indexedEntryPath } from "./paths";
 import { settings } from "./settings";
 import { indexEntryContent } from "./content-index";
@@ -26,8 +27,6 @@ function excerpt(content: string, length: number) {
 export function entryVersion(content: string | null) {
   return content === null ? "" : crypto.createHash("sha256").update(content).digest("base64url");
 }
-
-const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `${content}\n`;
 
 export function getEntry(date: string) {
   // Only the index says which file holds a Day's Entry; a dated file that is not

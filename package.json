@@ -11,6 +11,7 @@
     "test:migrations": "node --test scripts/test-migrations.mjs",
     "test:widgets": "node --no-warnings --test scripts/test-widget-layout.mjs",
     "test:features": "node --no-warnings --test scripts/test-maintainability.mjs",
+    "test:entry-session": "node --no-warnings --test scripts/test-entry-session.mjs",
     "test:properties": "node --no-warnings --test scripts/test-property-icons.mjs",
     "test:e2e": "playwright test",
     "test:production": "node --no-warnings --test --test-timeout=600000 scripts/test-production.mjs",
@@ -18,7 +19,7 @@
     "test:store": "node --no-warnings --test scripts/test-entry-store.mjs",
     "test:immich": "node --no-warnings --test scripts/test-immich.mjs",
     "test:routes": "node --no-warnings --test scripts/test-routes.mjs",
-    "test": "npm run test:migrations && npm run test:widgets && npm run test:features && npm run test:properties && npm run test:log && npm run test:store && npm run test:immich && npm run test:routes"
+    "test": "npm run test:migrations && npm run test:widgets && npm run test:features && npm run test:properties && npm run test:entry-session && npm run test:log && npm run test:store && npm run test:immich && npm run test:routes"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "6.5.0",
