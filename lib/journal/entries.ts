@@ -6,8 +6,7 @@ import { writeFileAtomic } from "@/lib/atomic-file";
 import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
 import { markdownBody } from "@/lib/front-matter";
-import { discoverEntries } from "./discovery";
-import { currentEntryPath, entryPath } from "./paths";
+import { currentEntryPath, indexedEntryPath } from "./paths";
 import { settings } from "./settings";
 import { indexEntryContent } from "./content-index";
 
@@ -30,10 +29,10 @@ export function entryVersion(content: string | null) {
 const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `${content}\n`;
 
 export function getEntry(date: string) {
-  discoverEntries();
-  const row = db().select({ path: entries.path }).from(entries).where(eq(entries.date, date)).get();
-  const filePath = row?.path || entryPath(date);
-  const exists = fs.existsSync(filePath);
+  // Only the index says which file holds a Day's Entry; a dated file that is not
+  // in the index is not an Entry until it is imported.
+  const filePath = indexedEntryPath(date);
+  const exists = filePath !== null;
   const content = exists ? fs.readFileSync(filePath, "utf8") : "";
   const previousYears = db().select({ date: entries.date, path: entries.path }).from(entries)
     .where(and(like(entries.date, `____-${date.slice(5)}`), lt(entries.date, date)))
@@ -78,7 +77,6 @@ export function saveEntry(date: string, content: string, baseVersion?: string): 
 }
 
 export function entriesForMonth(month: string) {
-  discoverEntries();
   return db().select({ date: entries.date, path: entries.path }).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all().flatMap((row) => {
     if (!fs.existsSync(row.path)) return [];
     const body = markdownBody(fs.readFileSync(row.path, "utf8")).trim();

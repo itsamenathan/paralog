@@ -6,7 +6,6 @@ import { db } from "@/lib/db";
 import { attachmentReferences, entries, entryContentScans, entryProperties, journalReferencesTable } from "@/lib/db/schema";
 import { indexedJournalReferences } from "@/lib/entry-journal-references";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
-import { discoverEntries } from "./discovery";
 
 // Bumped to 2 so existing installs reindex and pick up front matter properties.
 export const ENTRY_CONTENT_INDEX_VERSION = 2;
@@ -44,8 +43,9 @@ export function indexEntryContent(date: string, entryPath: string, content: stri
   });
 }
 
+// Brings the tags, people, properties and attachment references up to date for
+// the Entries already in the index. It never adds Entries; see reindexJournal.
 export function syncEntryContentIndex({ force = false }: { force?: boolean } = {}) {
-  discoverEntries();
   const scans = new Map(db().select().from(entryContentScans).all().map((row) => [row.entryDate, row]));
   const liveDates = new Set<string>();
   let indexed = 0;

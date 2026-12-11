@@ -8,6 +8,9 @@ export async function register() {
   await import("./instrumentation.node");
   const { migrateDatabase } = await import("@/lib/db");
   migrateDatabase();
+  // Rebuilds an empty index from the Markdown files and logs dated files that are not in the journal.
+  const { prepareJournalIndex } = await import("@/lib/journal/discovery");
+  prepareJournalIndex();
   const { startNotificationScheduler } = await import("@/lib/notifications");
   startNotificationScheduler();
 }
