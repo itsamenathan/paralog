@@ -7,13 +7,13 @@ import { settings } from "./settings";
 import { resolveEntryPath } from "./path-format";
 
 export function entryPath(date: string) {
-  return resolveEntryPath(dataDir, date, settings().saveFormat);
+  return resolveEntryPath(dataDir(), date, settings().saveFormat);
 }
 
 export function indexedEntryPath(date: string) {
   const indexed = db().select({ path: entries.path }).from(entries).where(eq(entries.date, date)).get()?.path;
   if (!indexed || !fs.existsSync(indexed)) return null;
-  const root = path.resolve(dataDir);
+  const root = path.resolve(dataDir());
   return path.resolve(indexed).startsWith(`${root}${path.sep}`) ? indexed : null;
 }
 
