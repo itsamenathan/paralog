@@ -158,7 +158,7 @@ IMMICH_PUBLIC_URL=https://photos.example.com
 
 Without it, links use `IMMICH_API_URL` with any trailing `/api` removed.
 
-The **Immich: on this day** widget shows photos taken on the same month and day in earlier years, a few from each year, with links to those days in the journal. It reads Immich's monthly timeline counts to find which years have photos, which is why the key needs `timeline.read`. Results for a date are cached on the server for 10 minutes. Configure or hide the widget in Settings → Widgets.
+The **Day photos** widget shows photos taken on the same month and day in earlier years, a few from each year, with links to those days in the journal. It reads Immich's monthly timeline counts to find which years have photos, which is why the key needs `timeline.read`. Results for a date are cached on the server for 10 minutes. Configure or hide the widget in Settings → Widgets.
 
 ## Daily activity integrations
 

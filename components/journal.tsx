@@ -27,7 +27,7 @@ import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, type Con
 import { DEFAULT_WIDGET_SETTINGS } from "@/lib/widget-settings";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { ActivityWidget } from "./widgets/activity-widget";
-import { ArchiveWidget } from "./widgets/archive-widget";
+import { MemoriesWidget } from "./widgets/memories-widget";
 import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
 import { ImmichWidget, immichImageUrl } from "./widgets/immich-widget";
 import { OnThisDayWidget } from "./widgets/on-this-day-widget";
@@ -1034,7 +1034,7 @@ export default function Journal() {
       settings={settings?.widgetSettings.onThisDay || DEFAULT_WIDGET_SETTINGS.onThisDay}
       onOpen={(photo) => { setLightboxSource("onThisDay"); setOpenPhoto(photo); }}
     />;
-    if (provider === "archive") return <ArchiveWidget key={provider} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
+    if (provider === "archive") return <MemoriesWidget key={provider} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
     if (provider === "random") return <RandomMemoryWidget key={provider} memory={randomMemory.memory} selected={selected} scope={randomMemory.scope} loading={randomMemory.loading} placement={placement} onScopeChange={randomMemory.setScope} onRefresh={randomMemory.refresh} onChoose={choose} />;
     const activity = activities.find((item): item is DaySummaryActivity => item.kind === "summary" && item.provider === provider);
     return activity ? <ActivityWidget key={provider} activity={activity} placement={placement} /> : null;
@@ -1209,7 +1209,7 @@ export default function Journal() {
           {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} entryDate={selected} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushDirtyEntry} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
         </div>
         </div>
-        <aside className="entry-context-column" aria-label="Daily activity and archive memories">
+        <aside className="entry-context-column" aria-label="Daily activity and memories">
         {dailyContext("desktop")}
         </aside>
         </div>

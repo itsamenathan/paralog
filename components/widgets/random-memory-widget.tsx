@@ -22,6 +22,6 @@ export function RandomMemoryWidget({ memory, selected, scope, loading, placement
     <div className="random-memory-scopes" aria-label="Random memory range">
       {(Object.keys(scopeLabels) as RandomMemoryScope[]).map((value) => <button type="button" key={value} aria-pressed={scope === value} onClick={() => onScopeChange(value)}>{scopeLabels[value]}</button>)}
     </div>
-    {loading && !memory ? <p className="widget-loading">Opening the archive...</p> : memory && <div className="memory-list"><MemoryEntryCard memory={memory} selected={selected} fallback="A quiet page from the archive." onChoose={onChoose} /></div>}
+    {loading && !memory ? <p className="widget-loading">Finding a memory...</p> : memory && <div className="memory-list"><MemoryEntryCard memory={memory} selected={selected} fallback="A quiet page from your journal." onChoose={onChoose} /></div>}
   </MemoryWidgetShell>;
 }
