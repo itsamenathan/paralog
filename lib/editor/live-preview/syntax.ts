@@ -2,7 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { normalizePropertyKey } from "../../property-icons.ts";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
-import { journalReferences } from "../../markdown-references.ts";
+import { journalReferences } from "../../entry-text.ts";
 
 export type PreviewRange = { from: number; to: number };
 export type LivePreviewNodeKind =

@@ -1,3 +1,5 @@
+import { indexedJournalReferences } from "../entry-journal-references.ts";
+import { mentionableText } from "../entry-text.ts";
 import { markdownBody } from "../front-matter.ts";
 import { ownWordCount } from "../own-words.ts";
 import type { JournalSearchResult, RandomMemory, RandomMemoryScope, SearchMatchKind, WritingStats } from "../journal-insight-types";
@@ -5,16 +7,7 @@ import type { JournalSearchResult, RandomMemory, RandomMemoryScope, SearchMatchK
 // `template` is the Template the Entry started from; see ownWordCount.
 export type JournalDocument = { date: string; content: string; template?: string };
 
-const referencePattern = /(^|[\s([{"'.,!?;:>])([#@])([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
-
 const documentWords = (document: JournalDocument) => ownWordCount(document.content, document.template);
-
-function documentReferences(value: string) {
-  return [...value.matchAll(referencePattern)].map((match) => ({
-    kind: match[2] === "#" ? "tag" as const : "person" as const,
-    label: match[3],
-  }));
-}
 
 function previousMonth(month: string) {
   const [year, value] = month.split("-").map(Number);
@@ -120,19 +113,20 @@ export function searchJournalDocuments(documents: JournalDocument[], rawQuery: s
   const query = rawQuery.trim().normalize("NFC").toLocaleLowerCase();
   if (!query) return [];
   const referenceQuery = query.replace(/^[#@]/, "");
+  const mentionQuery = /^[#@]/.test(query);
   return documents.flatMap((document) => {
-    const body = markdownBody(document.content);
     const text = plainText(document.content);
-    const normalizedBody = body.normalize("NFC").toLocaleLowerCase();
+    // A Mention query reads the same text the Tag/Person index reads, so the two agree.
+    const normalizedBody = (mentionQuery ? mentionableText(document.content) : markdownBody(document.content)).normalize("NFC").toLocaleLowerCase();
     const matches: SearchMatchKind[] = [];
     let score = 0;
     if (document.date.includes(query)) { matches.push("date"); score += document.date === query ? 100 : 45; }
-    const references = documentReferences(body);
-    const tagMatch = references.some((reference) => reference.kind === "tag" && reference.label.normalize("NFC").toLocaleLowerCase().includes(referenceQuery));
-    const personMatch = references.some((reference) => reference.kind === "person" && reference.label.normalize("NFC").toLocaleLowerCase().includes(referenceQuery));
+    const references = indexedJournalReferences(document.content);
+    const tagMatch = references.some((reference) => reference.kind === "tag" && reference.normalizedName.includes(referenceQuery));
+    const personMatch = references.some((reference) => reference.kind === "person" && reference.normalizedName.includes(referenceQuery));
     if (tagMatch && (!query.startsWith("@") || query.startsWith("#"))) { matches.push("tag"); score += query.startsWith("#") ? 70 : 35; }
     if (personMatch && (!query.startsWith("#") || query.startsWith("@"))) { matches.push("person"); score += query.startsWith("@") ? 70 : 35; }
-    if (normalizedBody.includes(query) || (!query.startsWith("#") && !query.startsWith("@") && text.toLocaleLowerCase().includes(query))) { matches.push("text"); score += 20; }
+    if (normalizedBody.includes(query) || (!mentionQuery && text.toLocaleLowerCase().includes(query))) { matches.push("text"); score += 20; }
     if (matches.length === 0) return [];
     return [{
       result: { date: document.date, excerpt: matchingExcerpt(text, referenceQuery || query), words: documentWords(document), matches: [...new Set(matches)] },

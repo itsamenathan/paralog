@@ -1,4 +1,5 @@
 import path from "node:path";
+import { withoutCode } from "./entry-text.ts";
 
 export function normalizeAttachmentPath(value: string) {
   if (!value || value.includes("\0") || value.includes("\\") || path.posix.isAbsolute(value)) return null;
@@ -26,16 +27,8 @@ export function attachmentPathFromUrl(rawUrl: string) {
   return normalizeAttachmentPath(value);
 }
 
-function markdownWithoutCode(markdown: string) {
-  let fenced = false;
-  return markdown.split("\n").map((line) => {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) { fenced = !fenced; return ""; }
-    return fenced ? "" : line.replace(/`[^`\n]*`/g, "");
-  }).join("\n");
-}
-
 export function attachmentReferencesInMarkdown(markdown: string) {
-  const content = markdownWithoutCode(markdown);
+  const content = withoutCode(markdown);
   const counts = new Map<string, number>();
   const add = (url: string | undefined) => {
     if (!url) return;
