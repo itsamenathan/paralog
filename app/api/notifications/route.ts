@@ -1,30 +1,25 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { NextResponse } from "next/server";
+import { guard } from "@/lib/request";
 import { notificationBootstrap, registerPushSubscription, removePushSubscription } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 
-export async function GET() {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return NextResponse.json(notificationBootstrap());
-}
+export const GET = guard("api", () => NextResponse.json(notificationBootstrap()));
 
-export async function POST(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const POST = guard("api", async (request) => {
   try {
     const body = await request.json();
     return NextResponse.json(registerPushSubscription(body.subscription));
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid subscription" }, { status: 400 });
   }
-}
+});
 
-export async function DELETE(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const DELETE = guard("api", async (request) => {
   try {
     const body = await request.json();
     return NextResponse.json(removePushSubscription(body.endpoint));
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid subscription" }, { status: 400 });
   }
-}
+});

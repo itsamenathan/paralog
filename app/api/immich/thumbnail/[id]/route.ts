@@ -1,14 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { isAuthenticated } from '@/lib/auth';
+import { NextResponse } from 'next/server';
+import { guard, type GuardInput } from '@/lib/request';
 import { immichConfigured, photoPreview } from '@/lib/immich';
 
 export const runtime = 'nodejs';
 
-export async function GET(_request: NextRequest, context: RouteContext<'/api/immich/thumbnail/[id]'>) {
-  if (!await isAuthenticated()) return new NextResponse('Unauthorized', { status: 401 });
+export const GET = guard('file', async (request, { route }: GuardInput<{}, RouteContext<'/api/immich/thumbnail/[id]'>>) => {
   if (!immichConfigured()) return new NextResponse('Not found', { status: 404 });
-  const { id } = await context.params;
-  const requestedSize = _request.nextUrl.searchParams.get('size');
+  const { id } = await route.params;
+  const requestedSize = request.nextUrl.searchParams.get('size');
   const size = requestedSize === 'thumbnail' ? 'thumbnail' : 'preview';
   try {
     const preview = await photoPreview(id, size);
@@ -23,4 +22,4 @@ export async function GET(_request: NextRequest, context: RouteContext<'/api/imm
   } catch {
     return new NextResponse('Could not load photo', { status: 502 });
   }
-}
+});
