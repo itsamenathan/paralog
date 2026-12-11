@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createEntrySession } from "@/lib/entry-session/entry-session";
+import { CLEAR_PRIVATE_MESSAGE, RUNTIME_CACHE_PREFIX } from "@/lib/offline-contract";
 
 // The service worker keeps offline copies of entries and attachments. The page
 // removes them itself so the reload that follows signing out cannot race the cleanup.
 async function clearOfflineCopies() {
   try {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith("paralog-runtime")).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith(RUNTIME_CACHE_PREFIX)).map((key) => caches.delete(key)));
   } catch { /* No Cache Storage outside a secure context. */ }
-  navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_PRIVATE" });
+  navigator.serviceWorker?.controller?.postMessage({ type: CLEAR_PRIVATE_MESSAGE });
 }
 
 // Wires the Entry editing session to the browser: device storage, fetch,

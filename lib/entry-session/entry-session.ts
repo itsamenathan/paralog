@@ -1,9 +1,7 @@
+import { OFFLINE_RESPONSE_HEADER } from "../offline-contract.ts";
 import { storedMarkdown } from "../stored-markdown.ts";
 import { createDeviceCache, type DeviceCache, type KeyValueStorage } from "./device-cache.ts";
 import { EMPTY_ENTRY, entryOwnWords, type Entry, type SaveState } from "./types.ts";
-
-// Set by the service worker on a cached copy served because the network failed.
-export const OFFLINE_RESPONSE_HEADER = "X-Paralog-Offline";
 
 // How long typing must pause before autosave sends the Entry.
 export const AUTOSAVE_DELAY_MS = 850;

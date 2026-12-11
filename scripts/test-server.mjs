@@ -139,7 +139,9 @@ async function status() {
   console.log(state.defaultPassword ? "Password: paralog" : "Password: configured via PARALOG_TEST_PASSWORD");
 }
 
-async function serve() {
+// `production` serves the build instead of the dev server, for tests that need
+// the real service worker: the app only registers it when built for production.
+async function serve(mode = "development") {
   const testRoot = path.join(root, ".test-data");
   const dataDir = path.resolve(process.env.PARALOG_TEST_DATA_DIR || path.join(testRoot, "e2e"));
   const relative = path.relative(testRoot, dataDir);
@@ -151,13 +153,16 @@ async function serve() {
 
   const port = Number.parseInt(process.env.PARALOG_TEST_PORT || "3000", 10);
   const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
-  const child = spawn(process.execPath, [next, "dev", "--hostname", "0.0.0.0", "--port", String(port)], {
+  if (mode === "production" && !fs.existsSync(path.join(root, ".next", "BUILD_ID"))) {
+    throw new Error("Production build not found. Run `mise run build` first.");
+  }
+  const child = spawn(process.execPath, [next, mode === "production" ? "start" : "dev", "--hostname", "0.0.0.0", "--port", String(port)], {
     cwd: root,
     windowsHide: true,
     stdio: "inherit",
     env: {
       ...process.env,
-      NODE_ENV: "development",
+      NODE_ENV: mode,
       PARALOG_DATA_DIR: dataDir,
       PARALOG_PASSWORD: process.env.PARALOG_TEST_PASSWORD || "paralog",
       PARALOG_AUTH_SECRET: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-e2e-secret-not-for-production",
@@ -178,7 +183,8 @@ if (command === "start") await start();
 else if (command === "stop") await stop();
 else if (command === "status") await status();
 else if (command === "serve") await serve();
+else if (command === "serve-production") await serve("production");
 else {
-  console.error("Usage: node scripts/test-server.mjs <start|status|stop|serve>");
+  console.error("Usage: node scripts/test-server.mjs <start|status|stop|serve|serve-production>");
   process.exitCode = 1;
 }
