@@ -59,7 +59,7 @@ function walkAttachments(directory: string, found: Set<string>) {
 export function discoverAttachments() {
   ensureAttachmentsDir();
   const found = new Set<string>();
-  walkAttachments(attachmentsDir, found);
+  walkAttachments(attachmentsDir(), found);
   const existing = new Map(db().select().from(attachments).all().map((row) => [row.path, row]));
   const indexedAt = new Date().toISOString();
   for (const relativePath of found) {
@@ -164,10 +164,10 @@ export function listAttachments(query: AttachmentQuery = {}): AttachmentListResp
 export async function saveAttachment(file: File) {
   const safeName = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, "-") || "attachment";
   const now = new Date();
-  const directory = path.join(attachmentsDir, String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, "0"));
+  const directory = path.join(attachmentsDir(), String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, "0"));
   ensureAttachmentsDir();
   fs.mkdirSync(directory, { recursive: true });
-  const root = fs.realpathSync(attachmentsDir);
+  const root = fs.realpathSync(attachmentsDir());
   if (!fs.realpathSync(directory).startsWith(`${root}${path.sep}`)) throw new Error("Unsafe attachment destination");
   const filename = `${crypto.randomUUID()}-${safeName}`;
   const destination = path.join(directory, filename);
@@ -204,8 +204,9 @@ function revisionDatesFor(attachmentPath: string) {
 }
 
 function removeEmptyParents(filePath: string) {
+  const root = attachmentsDir();
   let directory = path.dirname(filePath);
-  while (directory !== attachmentsDir && directory.startsWith(`${attachmentsDir}${path.sep}`)) {
+  while (directory !== root && directory.startsWith(`${root}${path.sep}`)) {
     if (fs.readdirSync(directory).length > 0) break;
     fs.rmdirSync(directory);
     directory = path.dirname(directory);
@@ -217,9 +218,9 @@ function thumbnailPrefix(attachmentPath: string) {
 }
 
 function clearThumbnails(attachmentPath: string) {
-  if (!fs.existsSync(thumbnailDir)) return;
+  if (!fs.existsSync(thumbnailDir())) return;
   const prefix = `${thumbnailPrefix(attachmentPath)}-`;
-  for (const filename of fs.readdirSync(thumbnailDir)) if (filename.startsWith(prefix)) fs.unlinkSync(path.join(thumbnailDir, filename));
+  for (const filename of fs.readdirSync(thumbnailDir())) if (filename.startsWith(prefix)) fs.unlinkSync(path.join(thumbnailDir(), filename));
 }
 
 export function deleteAttachment(attachmentPath: string, acknowledgeRevisionReferences = false) {
@@ -249,9 +250,9 @@ export async function attachmentThumbnail(attachmentPath: string) {
   const mediaType = attachmentMediaType(filePath);
   if (!PREVIEW_IMAGES.has(mediaType)) return null;
   const stat = fs.statSync(filePath);
-  fs.mkdirSync(thumbnailDir, { recursive: true });
+  fs.mkdirSync(thumbnailDir(), { recursive: true });
   const filename = `${thumbnailPrefix(normalized)}-${Math.trunc(stat.mtimeMs)}-${stat.size}.webp`;
-  const destination = path.join(thumbnailDir, filename);
+  const destination = path.join(thumbnailDir(), filename);
   if (!fs.existsSync(destination)) {
     const temporary = `${destination}.${crypto.randomUUID()}.part`;
     const sharp = (await import("sharp")).default;
@@ -268,7 +269,7 @@ export async function attachmentThumbnail(attachmentPath: string) {
 
 function clearThumbnailsExcept(attachmentPath: string, keep: string) {
   const prefix = `${thumbnailPrefix(attachmentPath)}-`;
-  for (const filename of fs.readdirSync(thumbnailDir)) {
-    if (filename.startsWith(prefix) && filename !== keep) fs.unlinkSync(path.join(thumbnailDir, filename));
+  for (const filename of fs.readdirSync(thumbnailDir())) {
+    if (filename.startsWith(prefix) && filename !== keep) fs.unlinkSync(path.join(thumbnailDir(), filename));
   }
 }

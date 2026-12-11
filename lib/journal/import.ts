@@ -28,7 +28,7 @@ function sourceFiles(source: string): SourceFiles {
   const files: string[] = [];
   const skipped: ImportSkip[] = [];
   let ignoredFiles = 0;
-  const attachmentsFolder = path.join(path.resolve(dataDir), "attachments");
+  const attachmentsFolder = path.join(path.resolve(dataDir()), "attachments");
   const walk = (directory: string, prefix: string) => {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
       const relativePath = `${prefix}${item.name}`;
@@ -63,7 +63,7 @@ export function importEntries(source: string, { dryRun = false }: { dryRun?: boo
 
   // A dry run must not create or change anything, so with no journal.db yet it
   // reads the Days that already have Entries from the files on disk.
-  const readOnly = dryRun && !fs.existsSync(dbPath);
+  const readOnly = dryRun && !fs.existsSync(dbPath());
   if (!dryRun) prepareJournalIndex({ skip: resolved });
   const scanned = readOnly ? scanDataDirectory({ skip: resolved }) : null;
   const dayHasEntry = (date: string) => scanned ? scanned.has(date) : hasIndexedEntry(date);
@@ -75,8 +75,8 @@ export function importEntries(source: string, { dryRun = false }: { dryRun?: boo
   const imported: ImportedEntry[] = [];
   for (const item of plan.imports) {
     const from = path.join(resolved, item.relativePath);
-    const target = resolveEntryPath(dataDir, item.date, saveFormat);
-    const record = { relativePath: item.relativePath, date: item.date, target: path.relative(dataDir, target), inPlace: false };
+    const target = resolveEntryPath(dataDir(), item.date, saveFormat);
+    const record = { relativePath: item.relativePath, date: item.date, target: path.relative(dataDir(), target), inPlace: false };
     if (fs.existsSync(target)) {
       // The file is already where this Day's Entry belongs, so it only needs indexing.
       if (!sameFile(from, target)) {
