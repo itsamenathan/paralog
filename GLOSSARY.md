@@ -101,7 +101,7 @@ _Avoid_: Merge error, clash
 ### Reminders and appearance
 
 **Reminder**:
-A scheduled prompt to write, sent at a chosen time on chosen weekdays. It can be set to always send, or to send only when the **Day** has no **Entry** yet.
+A scheduled prompt to write, sent at a chosen time on chosen weekdays. It can be set to always send, or to send only when the **Day** is not yet a **Written day**, so a **Template**-only **Entry** still gets its **Reminder**.
 _Avoid_: Alert, nag
 
 **Theme**:
