@@ -13,6 +13,8 @@ ARG PARALOG_BUILD_SHA=""
 ARG PARALOG_BUILD_DATE=""
 ENV PARALOG_BUILD_SHA=$PARALOG_BUILD_SHA PARALOG_BUILD_DATE=$PARALOG_BUILD_DATE
 RUN npm run build
+# The Import command, bundled to run on plain Node beside the server.
+RUN node scripts/build-import.mjs /app/import.mjs
 
 FROM base AS runner
 ENV NODE_ENV=production
@@ -24,6 +26,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
+COPY --from=builder --chown=nextjs:nodejs /app/import.mjs ./import.mjs
 RUN mkdir /data && chown nextjs:nodejs /data
 USER nextjs
 EXPOSE 3000
