@@ -79,6 +79,11 @@ test("the public routes do not use the guard, so the list cannot hide a guarded 
   for (const route of PUBLIC_ROUTES) assert.doesNotMatch(fs.readFileSync(path.join(root, route), "utf8"), /guard\(/);
 });
 
+test("the entries route leaves publishing the change event to saveEntry, so a save is announced once", () => {
+  const source = fs.readFileSync(path.join(root, "app/api/entries/route.ts"), "utf8");
+  assert.doesNotMatch(source, /publishEntryChange|entry-events/);
+});
+
 // The wrapper itself, with a fake sign-in check instead of a session.
 
 const get = (url) => new Request(`http://paralog.test${url}`);

@@ -169,7 +169,7 @@ export function NotificationPreferences({ settings, onChange }: { settings: Jour
         </div>
         <div className="reminder-row">
           <label>Time<input type="time" value={schedule.time} onChange={(event) => updateSchedule(schedule.id, { time: event.target.value })} /></label>
-          <label>Send when<select value={schedule.rule} onChange={(event) => updateSchedule(schedule.id, { rule: event.target.value as NotificationRule })}><option value="always">Always</option><option value="empty">Today’s entry is empty</option></select></label>
+          <label>Send when<select value={schedule.rule} onChange={(event) => updateSchedule(schedule.id, { rule: event.target.value as NotificationRule })}><option value="always">Always</option><option value="empty">Today isn’t written yet</option></select></label>
         </div>
         <fieldset><legend>Days</legend><div className="weekday-picker">{WEEKDAYS.map((day, dayIndex) => <label key={day}><input type="checkbox" checked={schedule.weekdays.includes(dayIndex)} onChange={(event) => updateSchedule(schedule.id, { weekdays: event.target.checked ? [...schedule.weekdays, dayIndex].sort() : schedule.weekdays.filter((value) => value !== dayIndex) })} /><span>{day}</span></label>)}</div></fieldset>
         <label>Title<input maxLength={80} value={schedule.title} onChange={(event) => updateSchedule(schedule.id, { title: event.target.value })} /></label>
