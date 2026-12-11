@@ -25,21 +25,13 @@ import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
 import { entryMap, type CalendarEntry } from "@/lib/calendar-entries";
 import { entryOwnWords } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
-import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, type ContextWidgetId, type WidgetLayout } from "@/lib/widget-layout";
-import { photoWidgetSettings } from "@/lib/widget-settings";
+import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
-import { ActivityWidget } from "./widgets/activity-widget";
-import { MemoriesWidget } from "./widgets/memories-widget";
 import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
-import { DayPhotosWidget, immichImageUrl } from "./widgets/day-photos-widget";
-import { OnThisDayWidget } from "./widgets/on-this-day-widget";
+import { immichImageUrl } from "./widgets/day-photos-widget";
 import { ContextGroup, useCollapsedContextGroups } from "./widgets/context-group";
-import { ReferencesWidget } from "./widgets/references-widget";
-import type { Memory, WidgetPlacement } from "./widgets/types";
-import { WordCalendarWidget } from "./widgets/word-calendar-widget";
-import { WritingStatsWidget } from "./widgets/writing-stats-widget";
-import { SearchWidget } from "./widgets/search-widget";
-import { RandomMemoryWidget } from "./widgets/random-memory-widget";
+import type { WidgetPlacement } from "./widgets/types";
+import { CONTEXT_RENDERERS, NAVIGATION_RENDERERS, type ContextRenderContext, type NavigationRenderContext } from "./journal/widget-renderers";
 import { PhotoLightbox } from "./journal/photo-lightbox";
 import { RevisionsDialog } from "./journal/revisions-dialog";
 import { SettingsDialog } from "./journal/settings-dialog";
@@ -129,12 +121,13 @@ export default function Journal() {
   const recordDayWords = useCallback((date: string, words: number) => setDayWords((days) => ({ ...days, [date]: words })), []);
   const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords });
   const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut } = editing;
-  const { tags, people, refreshReferences: loadReferences } = useJournalReferences();
-  const { activities, photos } = useDayContext(selected);
-  const randomMemory = useRandomMemory(selected);
+  // A hidden Widget fetches nothing; the layout is unknown until the settings load.
+  const dataNeeds = widgetDataNeeds(settings ? settings.widgetLayout : null);
+  const { tags, people, refreshReferences: loadReferences } = useJournalReferences(dataNeeds.references);
+  const { activities, photos } = useDayContext(selected, dataNeeds.activity);
+  const randomMemory = useRandomMemory(selected, dataNeeds.randomMemory);
   const contextGroups = useCollapsedContextGroups();
-  const onThisDayVisible = Boolean(settings) && !(settings?.widgetLayout || DEFAULT_WIDGET_LAYOUT).hidden.includes("onThisDay");
-  const onThisDay = useOnThisDayPhotos(selected, onThisDayVisible);
+  const onThisDay = useOnThisDayPhotos(selected, dataNeeds.onThisDayPhotos);
   const onThisDayPhotos = useMemo(() => onThisDay.years.flatMap((year) => year.photos), [onThisDay.years]);
   const [openPhoto, setOpenPhoto] = useState<DayPhoto | null>(null);
   const [lightboxSource, setLightboxSource] = useState<"day" | "onThisDay">("day");
@@ -210,6 +203,10 @@ export default function Journal() {
 
   useEffect(() => {
     fetch("/api/settings").then((response) => response.ok ? response.json() : null).then(setSettings).catch(() => undefined);
+  }, []);
+
+  // Runs again when Tags or People are shown after being hidden.
+  useEffect(() => {
     loadReferences();
   }, [loadReferences]);
 
@@ -589,18 +586,25 @@ export default function Journal() {
 
   function navigationWidgets() {
     const layout = settings?.widgetLayout || DEFAULT_WIDGET_LAYOUT;
-    return layout.navigation.map((id) => {
-      if (layout.hidden.includes(id)) return null;
-      if (id === "calendar") return <WordCalendarWidget key={id} month={month} selected={selected} dayWords={dayWords} onMonthChange={setMonth} onSelect={choose} />;
-      if (id === "stats") return <WritingStatsWidget key={id} month={monthKey(month)} />;
-      if (id === "search") return <SearchWidget key={id} onSelect={choose} />;
-      if (id === "tags") return <ReferencesWidget key={id} references={tags} kind="tag" />;
-      return <ReferencesWidget key={id} references={people} kind="person" />;
-    });
+    const context: NavigationRenderContext = { month, selected, dayWords, tags, people, onMonthChange: setMonth, onSelect: choose };
+    return layout.navigation.map((id) => layout.hidden.includes(id) ? null : NAVIGATION_RENDERERS[id](context));
   }
 
   function dailyContext(placement: WidgetPlacement) {
     const layout = settings?.widgetLayout || DEFAULT_WIDGET_LAYOUT;
+    const context: ContextRenderContext = {
+      selected,
+      placement,
+      widgetSettings: settings?.widgetSettings,
+      activities,
+      onThisDay,
+      memories: entry.memories,
+      showAllMemories,
+      onToggleMemories: () => setShowAllMemories((current) => !current),
+      randomMemory,
+      onChoose: choose,
+      onOpenPhoto: (source, photo) => { setLightboxSource(source); setOpenPhoto(photo); },
+    };
     return CONTEXT_GROUP_IDS.map((group) => <ContextGroup
       key={group}
       group={group}
@@ -608,35 +612,8 @@ export default function Journal() {
       collapsed={contextGroups.collapsed.includes(group)}
       onToggle={() => contextGroups.toggle(group)}
     >
-      {contextGroupMembers(layout.context, group).map((id) => contextWidget(id, layout, placement))}
+      {contextGroupMembers(layout.context, group).map((id) => layout.hidden.includes(id) ? null : CONTEXT_RENDERERS[id](context))}
     </ContextGroup>);
-  }
-
-  function contextWidget(id: ContextWidgetId, layout: WidgetLayout, placement: WidgetPlacement) {
-    if (layout.hidden.includes(id)) return null;
-    if (id === "onThisDay") return <OnThisDayWidget
-      key={id}
-      years={onThisDay.years}
-      total={onThisDay.total}
-      selected={selected}
-      placement={placement}
-      settings={photoWidgetSettings(settings?.widgetSettings, id)}
-      onOpen={(photo) => { setLightboxSource("onThisDay"); setOpenPhoto(photo); }}
-    />;
-    if (id === "archive") return <MemoriesWidget key={id} memories={entry.memories} selected={selected} expanded={showAllMemories} placement={placement} onToggle={() => setShowAllMemories((current) => !current)} onChoose={choose} />;
-    if (id === "random") return <RandomMemoryWidget key={id} memory={randomMemory.memory} selected={selected} scope={randomMemory.scope} loading={randomMemory.loading} placement={placement} onScopeChange={randomMemory.setScope} onRefresh={randomMemory.refresh} onChoose={choose} />;
-    // Every other Widget shows the Activity of the Provider with its id, whatever kind of Activity it is.
-    const activity = activities.find((item) => item.provider === id);
-    if (!activity) return null;
-    if (activity.kind === "photos") return <DayPhotosWidget
-      key={id}
-      activity={activity}
-      selected={selected}
-      placement={placement}
-      settings={photoWidgetSettings(settings?.widgetSettings, id)}
-      onOpen={(photo) => { setLightboxSource("day"); setOpenPhoto(photo); }}
-    />;
-    return <ActivityWidget key={id} activity={activity} placement={placement} />;
   }
 
   async function signOut() {

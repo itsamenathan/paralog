@@ -2,14 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CONTEXT_GROUPS,
+  CONTEXT_WIDGET_IDS,
   DEFAULT_WIDGET_LAYOUT,
+  NAVIGATION_WIDGET_IDS,
+  WIDGET_IDS,
   applyLegacyWidgetSettings,
   contextGroupMembers,
   legacyWidgetSettings,
   normalizeWidgetLayout,
   reorderContextGroup,
   resolveWidgetLayoutUpdate,
+  widgetDataNeeds,
 } from "../lib/widget-layout.ts";
+import { WIDGETS } from "../components/widgets/registry.ts";
+import { build } from "esbuild";
 import { selectImmichWidgetPhotos, selectOnThisDayPhotos } from "../lib/immich-photo-selection.ts";
 import {
   DEFAULT_WIDGET_SETTINGS,
@@ -224,4 +230,54 @@ test("reads and reorders one context group without moving the other", () => {
     reorderContextGroup(context, ["onThisDay", "archive", "random"]),
     ["github", "onThisDay", "immich", "archive", "random"],
   );
+});
+
+const NO_DATA = { references: false, activity: false, randomMemory: false, onThisDayPhotos: false };
+
+test("fetches no Widget data until the layout is known", () => {
+  assert.deepEqual(widgetDataNeeds(null), NO_DATA);
+});
+
+test("fetches the data of every shown Widget", () => {
+  assert.deepEqual(widgetDataNeeds(DEFAULT_WIDGET_LAYOUT), {
+    references: true,
+    activity: true,
+    randomMemory: true,
+    onThisDayPhotos: true,
+  });
+});
+
+test("a hidden Widget does not fetch its data", () => {
+  const hide = (...hidden) => widgetDataNeeds({ ...DEFAULT_WIDGET_LAYOUT, hidden });
+  assert.equal(hide("random").randomMemory, false);
+  assert.equal(hide("onThisDay").onThisDayPhotos, false);
+  assert.equal(hide("random").onThisDayPhotos, true);
+  // Tags and People share one references request; it stops only when both are hidden.
+  assert.equal(hide("tags").references, true);
+  assert.equal(hide("tags", "people").references, false);
+  // Immich and GitHub share one Activity request; it stops only when both are hidden.
+  assert.equal(hide("immich").activity, true);
+  assert.equal(hide("immich", "github").activity, false);
+  assert.deepEqual(hide(...WIDGET_IDS), NO_DATA);
+});
+
+test("a Widget the layout can store has a definition and a renderer", async () => {
+  const bundle = await build({
+    entryPoints: ["components/journal/widget-renderers.tsx"],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    jsx: "automatic",
+    // A data: URL cannot resolve npm packages, so the bundle carries React too.
+    define: { "process.env.NODE_ENV": '"production"' },
+    tsconfig: "tsconfig.json",
+  });
+  const source = bundle.outputFiles[0].text;
+  const { NAVIGATION_RENDERERS, CONTEXT_RENDERERS } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  for (const id of NAVIGATION_WIDGET_IDS) assert.equal(typeof NAVIGATION_RENDERERS[id], "function", `no renderer for ${id}`);
+  for (const id of CONTEXT_WIDGET_IDS) assert.equal(typeof CONTEXT_RENDERERS[id], "function", `no renderer for ${id}`);
+  for (const id of WIDGET_IDS) assert.equal(WIDGETS[id]?.id, id, `no definition for ${id}`);
+  assert.deepEqual(Object.keys(NAVIGATION_RENDERERS).sort(), [...NAVIGATION_WIDGET_IDS].sort());
+  assert.deepEqual(Object.keys(CONTEXT_RENDERERS).sort(), [...CONTEXT_WIDGET_IDS].sort());
 });
