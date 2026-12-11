@@ -1,7 +1,7 @@
-import type { PhotoLocation } from './day-activity-types';
+import type { DayProvider, PhotoLocation } from './day-activity-types';
+import { shiftDate } from './iso-date.ts';
 import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type ImmichAsset = {
@@ -71,13 +71,6 @@ function config() {
 // else IMMICH_API_URL without its /api suffix.
 export function immichWebUrl(env: Record<string, string | undefined> = process.env) {
   return env.IMMICH_PUBLIC_URL?.trim() ? immichRoot(env.IMMICH_PUBLIC_URL, false) : immichRoot(env.IMMICH_API_URL);
-}
-
-function shiftDate(date: string, days: number) {
-  const value = new Date(`${date}T00:00:00.000Z`);
-  if (!DATE_PATTERN.test(date) || Number.isNaN(value.valueOf()) || value.toISOString().slice(0, 10) !== date) return null;
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
 }
 
 async function request(path: string, init?: RequestInit) {
@@ -201,7 +194,7 @@ async function loadPhotosOnThisDay(date: string) {
 }
 
 export function photosOnThisDay(date: string) {
-  if (!DATE_PATTERN.test(date) || shiftDate(date, 0) !== date) throw new Error('A valid date is required.');
+  if (shiftDate(date, 0) !== date) throw new Error('A valid date is required.');
   const now = Date.now();
   for (const [key, cached] of onThisDayCache) if (cached.expires <= now) onThisDayCache.delete(key);
   const cached = onThisDayCache.get(date);
@@ -211,3 +204,12 @@ export function photosOnThisDay(date: string) {
   result.catch(() => onThisDayCache.delete(date));
   return result;
 }
+
+export const immichProvider: DayProvider = {
+  id: 'immich',
+  configured: immichConfigured,
+  activityForDate: async (date) => {
+    const result = await photosForDate(date);
+    return { provider: 'immich', source: 'Immich', title: 'Photos from this day', kind: 'photos', ...result };
+  },
+};
