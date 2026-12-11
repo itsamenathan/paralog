@@ -3,11 +3,13 @@
 import { useCallback, useState } from "react";
 import type { ReferenceSummary } from "@/components/widgets/types";
 
-export function useJournalReferences() {
+// `enabled` is false while neither the Tags nor the People Widget is shown: nothing is fetched then.
+export function useJournalReferences(enabled: boolean) {
   const [tags, setTags] = useState<ReferenceSummary[]>([]);
   const [people, setPeople] = useState<ReferenceSummary[]>([]);
 
   const refreshReferences = useCallback(async () => {
+    if (!enabled) return;
     try {
       const response = await fetch("/api/references", { cache: "no-store" });
       if (!response.ok) return;
@@ -17,7 +19,7 @@ export function useJournalReferences() {
     } catch {
       // Keep the last references available when offline.
     }
-  }, []);
+  }, [enabled]);
 
   return { tags, people, refreshReferences };
 }
