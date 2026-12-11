@@ -1,7 +1,17 @@
 const SHELL_CACHE = "paralog-shell-v6";
 const RUNTIME_CACHE = "paralog-runtime-v6";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/notification-badge.png"];
+
+// These values are the offline device contract with the app. lib/offline-contract.ts
+// is the canonical definition and scripts/test-offline-contract.mjs fails when this
+// file stops agreeing with it, so change them together.
 const OFFLINE_HEADER = "X-Paralog-Offline";
+const CLEAR_PRIVATE_MESSAGE = "CLEAR_PRIVATE";
+const NETWORK_FIRST_PATHS = [
+  "/api/entries", "/api/calendar", "/api/settings", "/api/tags", "/api/people", "/api/references",
+  "/api/activity", "/api/random-memory", "/api/files", "/api/attachments", "/attachments/", "/_next/",
+];
+const LIVE_STREAM_PATH = "/api/entries/events";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -16,7 +26,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "CLEAR_PRIVATE") event.waitUntil(caches.delete(RUNTIME_CACHE));
+  if (event.data?.type === CLEAR_PRIVATE_MESSAGE) event.waitUntil(caches.delete(RUNTIME_CACHE));
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
@@ -125,7 +135,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname === "/api/entries/events") {
+  if (url.pathname === LIVE_STREAM_PATH) {
     event.respondWith(fetch(request));
     return;
   }
@@ -138,12 +148,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/api/entries") || url.pathname.startsWith("/api/calendar") || url.pathname.startsWith("/api/settings") || url.pathname.startsWith("/api/tags") || url.pathname.startsWith("/api/people") || url.pathname.startsWith("/api/references") || url.pathname.startsWith("/api/activity") || url.pathname.startsWith("/api/random-memory") || url.pathname.startsWith("/api/files") || url.pathname.startsWith("/api/attachments") || url.pathname.startsWith("/attachments/")) {
-    event.respondWith(networkFirst(request));
-    return;
-  }
-
-  if (url.pathname.startsWith("/_next/")) {
+  if (NETWORK_FIRST_PATHS.some((prefix) => url.pathname.startsWith(prefix))) {
     event.respondWith(networkFirst(request));
     return;
   }
