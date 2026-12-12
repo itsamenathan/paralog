@@ -1,3 +1,4 @@
+import { DATE_IN_TEXT } from "./iso-date.ts";
 export type EntryFileCandidate = { path: string; mtimeMs: number };
 
 // The date an entry file holds, read from its name. Hidden files are never
@@ -6,7 +7,7 @@ export type EntryFileCandidate = { path: string; mtimeMs: number };
 // metadata under the same date-bearing name.
 export function entryFileDate(name: string) {
   if (name.startsWith(".") || !name.endsWith(".md")) return null;
-  return name.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
+  return name.match(DATE_IN_TEXT)?.[0] ?? null;
 }
 
 // Several Markdown files can carry the same date, for example after the save

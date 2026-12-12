@@ -1,5 +1,6 @@
 "use client";
 
+import { DATE_PATTERN } from "@/lib/iso-date";
 import dynamic from "next/dynamic";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -75,7 +76,7 @@ function ToolbarIcon({ icon, className = "toolbar-icon" }: { icon: IconNode; cla
 }
 
 const parseIso = (value: string | null) => {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  if (!value || !DATE_PATTERN.test(value)) return null;
   const date = fromIso(value);
   return iso(date) === value ? date : null;
 };

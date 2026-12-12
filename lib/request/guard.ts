@@ -1,9 +1,9 @@
+import { DATE_PATTERN } from "../iso-date.ts";
 import type { NextRequest } from "next/server";
 
 // The one place route handlers get their sign-in check, their unauthorized
-// response, and their `date`/`month` query parsing. It imports nothing from the
-// app, so tests can drive it with a fake sign-in check; `lib/request.ts` binds
-// it to the real one.
+// response, and their `date`/`month` query parsing. Tests supply a fake sign-in
+// check and `lib/request.ts` binds the guard to the real one.
 
 // What the caller is: the client or a script fetching JSON ("api"), a browser
 // loading bytes for an <img> or a download ("file"), or a browser following a
@@ -20,11 +20,10 @@ export type ParsedQuery<S extends QuerySpec> = { [K in keyof S]: S[K] extends `$
 export type GuardInput<S extends QuerySpec, Route> = { query: ParsedQuery<S>; route: Route };
 export type GuardedHandler<S extends QuerySpec, Route> = (request: NextRequest, input: GuardInput<S, Route>) => Response | Promise<Response>;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
 
 // Kept as they were in the routes: the pattern is checked, not whether the day exists.
-export function isDate(value: string) { return DATE.test(value); }
+export function isDate(value: string) { return DATE_PATTERN.test(value); }
 export function isMonth(value: string) { return MONTH.test(value); }
 
 const text = (message: string, status: number) => new Response(message, { status, headers: { "Content-Type": "text/plain;charset=UTF-8" } });

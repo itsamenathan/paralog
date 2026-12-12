@@ -1,5 +1,6 @@
 "use client";
 
+import { DATE_PATTERN } from "@/lib/iso-date";
 import { useRef } from "react";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { displayDate, fromIso } from "@/components/widgets/date-utils";
@@ -29,7 +30,8 @@ export function PhotoLightbox({
 }) {
   const swipeStart = useRef<number | null>(null);
   // Photos from other years carry their own date; the selected day is the fallback.
-  const takenOn = /^\d{4}-\d{2}-\d{2}/.test(photo.capturedAt || "") ? photo.capturedAt!.slice(0, 10) : selected;
+  const capturedDate = photo.capturedAt?.slice(0, 10);
+  const takenOn = capturedDate && DATE_PATTERN.test(capturedDate) ? capturedDate : selected;
   const location = photo.location;
   const locationLabel = photoLocationLabel(location);
   return <div className="photo-lightbox-backdrop" role="presentation" onClick={onClose}>
