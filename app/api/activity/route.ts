@@ -10,5 +10,6 @@ export const GET = guard("api", { date: "date" }, async (request, { query: { dat
   if (![offset, nextOffset].every((value) => Number.isInteger(value) && value >= -840 && value <= 840)) {
     return NextResponse.json({ error: "A valid timezone offset is required." }, { status: 400 });
   }
-  return NextResponse.json(await activitiesForDate(date, { utcOffsetMinutes: offset, nextUtcOffsetMinutes: nextOffset }));
+  const providers = request.nextUrl.searchParams.getAll("provider");
+  return NextResponse.json(await activitiesForDate(date, { utcOffsetMinutes: offset, nextUtcOffsetMinutes: nextOffset }, providers.length ? providers : undefined));
 });

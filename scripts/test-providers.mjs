@@ -33,6 +33,20 @@ test("a registry reports the Activity of each configured Provider and skips the 
   assert.equal(off.calls.length, 0);
 });
 
+test("only requested Providers run, once each, even with duplicate or unknown ids", async () => {
+  const photos = fakeProvider("immich");
+  const work = fakeProvider("github");
+  const registry = createProviderRegistry([photos, work]);
+  const run = (ids) => registry.activitiesForDate("2026-07-11", CONTEXT, ids);
+  await run(["github", "github", "unknown"]);
+  assert.equal(photos.calls.length, 0);
+  assert.equal(work.calls.length, 1);
+  await run(["immich"]);
+  assert.equal(photos.calls.length, 1);
+  assert.equal(work.calls.length, 1);
+  assert.deepEqual(await run([]), { activities: [], unavailable: [] });
+});
+
 test("a registry passes the Day and its timezone offsets to the Provider", async () => {
   const registry = createProviderRegistry([]);
   const provider = fakeProvider("first");

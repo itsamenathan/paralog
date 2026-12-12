@@ -16,10 +16,10 @@ export function createProviderRegistry(initial: DayProvider[]) {
     };
   }
 
-  // Every configured Provider's Activity for the Day, in registration order. A
+  // Every requested, configured Provider's Activity for the Day, in registration order. A
   // Provider that fails is named in `unavailable` and does not hide the others.
-  async function activitiesForDate(date: string, context: DayProviderContext) {
-    const configured = providers.filter((provider) => provider.configured());
+  async function activitiesForDate(date: string, context: DayProviderContext, requested?: readonly string[]) {
+    const configured = providers.filter((provider) => (!requested || requested.includes(provider.id)) && provider.configured());
     const settled = await Promise.allSettled(configured.map((provider) => provider.activityForDate(date, context)));
     return {
       activities: settled.flatMap((result): DayActivity[] => result.status === "fulfilled" ? [result.value] : []),

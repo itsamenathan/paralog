@@ -232,7 +232,7 @@ test("reads and reorders one context group without moving the other", () => {
   );
 });
 
-const NO_DATA = { references: false, activity: false, randomMemory: false, onThisDayPhotos: false };
+const NO_DATA = { references: false, immich: false, github: false, randomMemory: false, onThisDayPhotos: false };
 
 test("fetches no Widget data until the layout is known", () => {
   assert.deepEqual(widgetDataNeeds(null), NO_DATA);
@@ -241,7 +241,8 @@ test("fetches no Widget data until the layout is known", () => {
 test("fetches the data of every shown Widget", () => {
   assert.deepEqual(widgetDataNeeds(DEFAULT_WIDGET_LAYOUT), {
     references: true,
-    activity: true,
+    immich: true,
+    github: true,
     randomMemory: true,
     onThisDayPhotos: true,
   });
@@ -255,9 +256,10 @@ test("a hidden Widget does not fetch its data", () => {
   // The editor's # and @ suggestions need Tags and People even when neither Widget is shown.
   assert.equal(hide("tags").references, true);
   assert.equal(hide("tags", "people").references, true);
-  // Immich and GitHub share one Activity request; it stops only when both are hidden.
-  assert.equal(hide("immich").activity, true);
-  assert.equal(hide("immich", "github").activity, false);
+  assert.equal(hide("immich").immich, false);
+  assert.equal(hide("immich").github, true);
+  assert.equal(hide("github").github, false);
+  assert.equal(hide("github").immich, true);
   assert.deepEqual(hide(...WIDGET_IDS), { ...NO_DATA, references: true });
 });
 

@@ -124,7 +124,7 @@ export default function Journal() {
   // A hidden Widget fetches nothing; the layout is unknown until the settings load.
   const dataNeeds = widgetDataNeeds(settings ? settings.widgetLayout : null);
   const { tags, people, refreshReferences: loadReferences } = useJournalReferences(dataNeeds.references);
-  const { activities, photos } = useDayContext(selected, dataNeeds.activity);
+  const { activities, photos } = useDayContext(selected, dataNeeds);
   const randomMemory = useRandomMemory(selected, dataNeeds.randomMemory);
   const contextGroups = useCollapsedContextGroups();
   const onThisDay = useOnThisDayPhotos(selected, dataNeeds.onThisDayPhotos);
