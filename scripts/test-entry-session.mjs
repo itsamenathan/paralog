@@ -118,7 +118,7 @@ test("opening a Day shows its Entry and sends nothing", async () => {
   const { session, clock, state } = await opened({ server });
   assert.equal(state().entry.content, "Written yesterday\n");
   assert.equal(state().saveState, "saved");
-  assert.equal(state().dirty, false);
+  assert.equal(state().pending, false);
   await session.open(OTHER_DAY);
   assert.equal(state().entry.exists, false);
   await clock.advance(10_000);
@@ -137,7 +137,7 @@ test("autosave sends the Entry once typing pauses, and a keystroke restarts the 
   assert.equal(server.puts().length, 1);
   assert.deepEqual(server.puts()[0].body, { content: "hello world", baseVersion: "" });
   assert.equal(state().saveState, "saved");
-  assert.equal(state().dirty, false);
+  assert.equal(state().pending, false);
   assert.equal(state().entry.version, versionOf("hello world\n"));
   assert.equal(server.files.get(DAY), "hello world\n");
 });
@@ -168,11 +168,11 @@ test("a keystroke made while a save is in flight is still saved afterwards", asy
   session.edit("first, second, third");
   slow.resolve();
   await settle();
-  assert.equal(state().dirty, true, "the third edit has not been saved yet");
+  assert.equal(state().pending, true, "the third edit has not been saved yet");
   assert.equal(state().saveState, "unsaved");
   await clock.advance(850);
   assert.equal(server.files.get(DAY), "first, second, third\n");
-  assert.equal(state().dirty, false);
+  assert.equal(state().pending, false);
 });
 
 test("writing typed while the Day is still loading is kept", async () => {
@@ -183,7 +183,7 @@ test("writing typed while the Day is still loading is kept", async () => {
   session.edit("typed first");
   await loading;
   assert.equal(state().entry.content, "typed first");
-  assert.equal(state().dirty, true);
+  assert.equal(state().pending, true);
 });
 
 test("a save made on top of an outdated copy becomes a Conflict that the Owner settles with Keep mine", async () => {
@@ -217,7 +217,7 @@ test("a Conflict settled with Take theirs drops the unsaved writing and never se
   session.takeTheirs();
   await clock.advance(60_000);
   assert.equal(state().entry.content, "theirs\n");
-  assert.equal(state().dirty, false);
+  assert.equal(state().pending, false);
   assert.equal(state().saveState, "saved");
   assert.equal(state().conflict, null);
   assert.equal(server.files.get(DAY), "theirs\n");
@@ -372,7 +372,7 @@ test("signing out clears journal text from the device", async () => {
   await session.open(OTHER_DAY);
   assert.ok(storage.getItem(`paralog:entry:${DAY}`));
   let loggedOut = false;
-  assert.equal(await session.signOut({ confirmUnsynced: () => assert.fail("nothing is waiting"), logout: async () => { loggedOut = true; } }), true);
+  assert.equal(await session.signOut({ confirmPending: () => assert.fail("nothing is waiting"), logout: async () => { loggedOut = true; } }), true);
   assert.equal(loggedOut, true);
   assert.deepEqual([...storage.map.keys()], []);
   assert.equal(clearedOfflineCopies.length, 1);
@@ -385,23 +385,23 @@ test("signing out with Pending writing asks first, and keeps that writing on the
   await clock.advance(850);
 
   let asked = 0;
-  assert.equal(await session.signOut({ confirmUnsynced: (count) => { asked = count; return false; }, logout: async () => assert.fail("still signed in") }), false);
+  assert.equal(await session.signOut({ confirmPending: (count) => { asked = count; return false; }, logout: async () => assert.fail("still signed in") }), false);
   assert.equal(asked, 1);
   assert.equal(clearedOfflineCopies.length, 0);
 
-  assert.equal(await session.signOut({ confirmUnsynced: () => true, logout: async () => undefined }), true);
+  assert.equal(await session.signOut({ confirmPending: () => true, logout: async () => undefined }), true);
   assert.equal(JSON.parse(storage.getItem(`paralog:entry:${DAY}`)).content, "not synced");
 });
 
 test("signing out sends writing that is still waiting while the session can save it", async () => {
   const { session, server, state } = await opened();
   session.edit("last words");
-  assert.equal(state().dirty, true);
-  await session.signOut({ confirmUnsynced: () => assert.fail("it was sent"), logout: async () => undefined });
+  assert.equal(state().pending, true);
+  await session.signOut({ confirmPending: () => assert.fail("it was sent"), logout: async () => undefined });
   assert.equal(server.files.get(DAY), "last words\n");
 });
 
-// Bug 1: leaving a Day by Back/Forward did not flush a dirty Entry, although choosing from the calendar did.
+// Bug 1: leaving a Day by Back/Forward did not flush a pending Entry, although choosing from the calendar did.
 test("opening another Day sends the unsaved Entry first, with autosave on", async () => {
   const { session, server, state } = await opened();
   session.edit("typed just before Back");

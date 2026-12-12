@@ -13,10 +13,10 @@ export function plainText(content: string) {
     .trim();
 }
 
-// A Memory excerpt: 180 characters of plain text. Tag and person pages show
+// An Entry excerpt: 180 characters of plain text. Tag and person pages show
 // more of each Entry and pass a longer length.
-export const MEMORY_EXCERPT_LENGTH = 180;
+export const ENTRY_EXCERPT_LENGTH = 180;
 
-export function memoryExcerpt(content: string, length = MEMORY_EXCERPT_LENGTH) {
+export function entryExcerpt(content: string, length = ENTRY_EXCERPT_LENGTH) {
   return plainText(content).slice(0, length);
 }

@@ -15,7 +15,7 @@ export type EntrySessionState = {
   entry: Entry;
   saveState: SaveState;
   // Writing the Owner made since this Entry was opened or last saved.
-  dirty: boolean;
+  pending: boolean;
   // The server's copy when it changed somewhere else while this device holds
   // unsaved writing. Nothing is overwritten until the Owner chooses.
   conflict: Entry | null;
@@ -48,7 +48,7 @@ export type EntrySessionOptions = {
 
 export type SignOutOptions = {
   // Asked when Entries are still Pending; false keeps the Owner signed in.
-  confirmUnsynced: (count: number) => boolean | Promise<boolean>;
+  confirmPending: (count: number) => boolean | Promise<boolean>;
   // Ends the server session.
   logout: () => Promise<void>;
 };
@@ -75,7 +75,7 @@ export function createEntrySession(options: EntrySessionOptions) {
     date: options.date,
     entry: EMPTY_ENTRY,
     saveState: "saved",
-    dirty: false,
+    pending: false,
     conflict: null,
     loading: true,
     online: true,
@@ -111,10 +111,10 @@ export function createEntrySession(options: EntrySessionOptions) {
 
   function armAutosave() {
     disarmAutosave();
-    if (!autosaveOn() || !state.dirty || state.conflict) return;
+    if (!autosaveOn() || !state.pending || state.conflict) return;
     autosaveTimer = clock.setTimeout(() => {
       autosaveTimer = null;
-      if (autosaveOn() && state.dirty && !state.conflict) void persist(state.date, state.entry.content, state.entry);
+      if (autosaveOn() && state.pending && !state.conflict) void persist(state.date, state.entry.content, state.entry);
     }, autosaveDelay);
   }
 
@@ -139,7 +139,7 @@ export function createEntrySession(options: EntrySessionOptions) {
       patch({ entry: { ...remote, content: state.entry.content } });
       return;
     }
-    if (state.dirty || ["saving", "unsaved", "offline", "signed-out"].includes(state.saveState)) {
+    if (state.pending || ["saving", "unsaved", "offline", "signed-out"].includes(state.saveState)) {
       showConflict(remote);
       return;
     }
@@ -226,7 +226,7 @@ export function createEntrySession(options: EntrySessionOptions) {
         patch({ entry: { ...state.entry, exists: true, version }, conflict: null });
         // Keystrokes made while the request was in flight are still unsaved, and
         // clearing the flag for them would drop them from the next autosave.
-        if (state.entry.content === content) patch({ saveState: "saved", dirty: false });
+        if (state.entry.content === content) patch({ saveState: "saved", pending: false });
         else armAutosave();
       }
       return true;
@@ -271,7 +271,7 @@ export function createEntrySession(options: EntrySessionOptions) {
       // Writing can begin before the day finishes loading, and those keystrokes
       // are the newest copy of the entry: the fetch answers a question asked
       // before they existed.
-      const typed = state.dirty ? state.entry.content : null;
+      const typed = state.pending ? state.entry.content : null;
       // A save that succeeded leaves the newest text cached locally with nothing
       // pending, and it never refreshes what the service worker stored. An offline
       // copy therefore describes a visit no later than the local one, so the local
@@ -315,7 +315,7 @@ export function createEntrySession(options: EntrySessionOptions) {
   // Sends the open Entry's unsaved writing before leaving it. With a Conflict
   // open it is kept on the device instead, since sending would only be refused.
   function flush() {
-    if (!state.dirty) return undefined;
+    if (!state.pending) return undefined;
     if (state.conflict) {
       cache.writePending(state.date, state.entry, state.entry.content);
       return undefined;
@@ -352,7 +352,7 @@ export function createEntrySession(options: EntrySessionOptions) {
       // With autosave off, writing is only sent when the Owner saves, so it is not
       // queued for the next sync either; leaving the page asks first instead.
       if (autosaveOn()) cache.writePending(state.date, entry, content);
-      patch({ entry, dirty: true, saveState: "unsaved" });
+      patch({ entry, pending: true, saveState: "unsaved" });
       armAutosave();
     },
 
@@ -380,7 +380,7 @@ export function createEntrySession(options: EntrySessionOptions) {
         date,
         entry: cached ?? EMPTY_ENTRY,
         saveState: cached ? (cached.pending ? (isOnline() ? "unsaved" : "offline") : "saved") : "saved",
-        dirty: false,
+        pending: false,
         conflict: null,
         loading: true,
       });
@@ -405,7 +405,7 @@ export function createEntrySession(options: EntrySessionOptions) {
       disarmAutosave();
       cache.write(state.date, remote, false);
       serverContent = remote.content;
-      patch({ entry: remote, dirty: false, saveState: "saved", conflict: null });
+      patch({ entry: remote, pending: false, saveState: "saved", conflict: null });
     },
 
     refreshRemote,
@@ -423,20 +423,20 @@ export function createEntrySession(options: EntrySessionOptions) {
 
     // The page is being hidden; mobile browsers can end it without warning.
     pageHidden() {
-      const { date, entry, dirty, conflict } = state;
-      if (!dirty || !autosaveOn() || conflict || latestSave.get(date) === entry.content) return;
+      const { date, entry, pending, conflict } = state;
+      if (!pending || !autosaveOn() || conflict || latestSave.get(date) === entry.content) return;
       void persist(date, entry.content, entry);
     },
     // Whether closing the page should ask first: writing that only a manual save sends.
-    confirmsUnload: () => state.dirty && !autosaveOn(),
+    confirmsUnload: () => state.pending && !autosaveOn(),
 
     // Sends what is waiting, then ends the session and clears readable text from
     // this device. Resolves false when the Owner chose to stay signed in.
-    async signOut({ confirmUnsynced, logout }: SignOutOptions) {
-      if (state.dirty) await persist(state.date, state.entry.content, state.entry);
+    async signOut({ confirmPending, logout }: SignOutOptions) {
+      if (state.pending) await persist(state.date, state.entry.content, state.entry);
       if (isOnline()) await syncPending();
-      const unsynced = cache.pendingDates().length;
-      if (unsynced && !await confirmUnsynced(unsynced)) return false;
+      const pendingCount = cache.pendingDates().length;
+      if (pendingCount && !await confirmPending(pendingCount)) return false;
       await logout();
       await cache.clearPrivate();
       return true;

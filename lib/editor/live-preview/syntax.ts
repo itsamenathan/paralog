@@ -2,7 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { normalizePropertyKey } from "../../property-icons.ts";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
-import { journalReferences } from "../../entry-text.ts";
+import { mentions } from "../../entry-text.ts";
 
 export type PreviewRange = { from: number; to: number };
 export type LivePreviewNodeKind =
@@ -258,7 +258,7 @@ export function collectLivePreviewNodes(
             protectedRanges.push(candidate);
           }
         }
-        for (const reference of journalReferences(line.text)) {
+        for (const reference of mentions(line.text)) {
           const candidate = { from: line.from + reference.from, to: line.from + reference.to };
           if (overlaps(candidate, protectedRanges)) continue;
           supplemented.push({

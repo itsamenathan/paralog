@@ -1,4 +1,4 @@
-import { journalReferences } from "./entry-text.ts";
+import { mentions } from "./entry-text.ts";
 
 type MarkdownNode = {
   type: string;
@@ -12,7 +12,7 @@ const skippedParents = new Set(["code", "inlineCode", "link", "linkReference", "
 function linkedText(value: string): MarkdownNode[] {
   const nodes: MarkdownNode[] = [];
   let cursor = 0;
-  for (const reference of journalReferences(value)) {
+  for (const reference of mentions(value)) {
     if (reference.from > cursor) nodes.push({ type: "text", value: value.slice(cursor, reference.from) });
     const marker = reference.kind === "tag" ? "#" : "@";
     const collection = reference.kind === "tag" ? "tags" : "people";

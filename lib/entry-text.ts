@@ -4,7 +4,7 @@
 // Live Preview parser decides its own syntax and is not part of this.
 import { markdownBody } from "./front-matter.ts";
 
-export type JournalReference = {
+export type Mention = {
   kind: "tag" | "person";
   label: string;
   from: number;
@@ -18,7 +18,7 @@ const nameCharacter = String.raw`[\p{L}\p{N}_-]`;
 const mentionPattern = new RegExp(`${boundary}([#@])([\\p{L}\\p{N}]${nameCharacter}*)`, "gu");
 const mentionBeingTypedPattern = new RegExp(`${boundary}([#@])(${nameCharacter}*)$`, "u");
 
-export function journalReferences(value: string): JournalReference[] {
+export function mentions(value: string): Mention[] {
   return [...value.matchAll(mentionPattern)].map((match) => {
     const from = (match.index ?? 0) + match[1].length;
     return {
@@ -32,7 +32,7 @@ export function journalReferences(value: string): JournalReference[] {
 
 // The Mention under the cursor, given the text of the line before it. The name
 // may still be empty or partial.
-export function mentionBeingTyped(beforeCursor: string): { kind: JournalReference["kind"]; query: string } | null {
+export function mentionBeingTyped(beforeCursor: string): { kind: Mention["kind"]; query: string } | null {
   const match = beforeCursor.match(mentionBeingTypedPattern);
   return match ? { kind: match[2] === "#" ? "tag" : "person", query: match[3] } : null;
 }

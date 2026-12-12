@@ -618,7 +618,7 @@ export default function Journal() {
 
   async function signOut() {
     const signedOutOfJournal = await session.signOut({
-      confirmUnsynced: (count) => window.confirm(`${count === 1 ? "1 entry hasn’t" : `${count} entries haven’t`} synced yet. Sign out anyway? Unsynced writing stays on this device and syncs after you sign in again.`),
+      confirmPending: (count) => window.confirm(`${count === 1 ? "1 entry hasn’t" : `${count} entries haven’t`} synced yet. Sign out anyway? Pending writing stays on this device and syncs after you sign in again.`),
       logout: async () => {
         try { await unsubscribeCurrentDevice(); } catch { /* Signing out still clears the authenticated session. */ }
         await fetch("/api/auth/logout", { method: "POST" });
@@ -685,8 +685,8 @@ export default function Journal() {
           <button type="button" className="save-button" onClick={() => location.reload()}>Sign in</button>
         </div>}
         {remoteUpdate && <section className="sync-conflict" role="alert">
-          <div><strong>This entry changed somewhere else.</strong><span>Choose which version to keep before continuing.</span></div>
-          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>Load newer version</button></div>
+          <div><strong>This entry changed somewhere else.</strong><span>Choose which changes to keep before continuing.</span></div>
+          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>Load newer revision</button></div>
         </section>}
         <header className="entry-header">
           <div className="date-navigation">
