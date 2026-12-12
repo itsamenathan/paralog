@@ -1,4 +1,4 @@
-import type { Memory } from "../../components/widgets/types.ts";
+import type { Memory } from "../memory.ts";
 import { ownWordCount } from "../own-words.ts";
 
 export type Entry = {
