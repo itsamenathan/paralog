@@ -1,3 +1,4 @@
+import { DATE_PATTERN } from "./iso-date.ts";
 import type { PhotoLocation } from './day-activity-types';
 import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 
@@ -6,7 +7,6 @@ import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 // /api/immich/search route turns it into an Immich URL, so the browser never
 // needs to know where Immich lives.
 
-const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MAX_LOCATION_PART_LENGTH = 200;
 
 export type DaySearch = { takenAfter: string; takenBefore: string };

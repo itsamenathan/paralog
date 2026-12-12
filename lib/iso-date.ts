@@ -1,4 +1,6 @@
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+// Shape only. Calendar arithmetic also checks that the Day exists.
+export const DATE_IN_TEXT = /(\d{4})-(\d{2})-(\d{2})/;
+export const DATE_PATTERN = new RegExp("^" + DATE_IN_TEXT.source + "$");
 
 // The calendar date `days` away from `date` (`YYYY-MM-DD`), or null when `date`
 // is not a real calendar date.
