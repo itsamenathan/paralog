@@ -6,7 +6,7 @@ import { writeFileAtomic } from "@/lib/atomic-file";
 import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
 import { publishEntryChange } from "@/lib/entry-events";
-import { memoryExcerpt } from "@/lib/memory-excerpt";
+import { entryExcerpt } from "@/lib/entry-excerpt";
 import { ownWordCount } from "@/lib/own-words";
 import { storedMarkdown } from "@/lib/stored-markdown";
 import { currentEntryPath, indexedEntryPath } from "./paths";
@@ -69,7 +69,7 @@ export function getEntry(date: string) {
     .orderBy(desc(entries.date)).all()).flatMap((entry) => {
     const words = entryWords(entry);
     // An Entry holding only the Template is not a Memory.
-    return words > 0 ? [{ date: entry.date, excerpt: memoryExcerpt(entry.content), words }] : [];
+    return words > 0 ? [{ date: entry.date, excerpt: entryExcerpt(entry.content), words }] : [];
   });
   const version = entryVersion(exists ? content : null);
   return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: settings().template, startingTemplate: startingTemplateFor(date) };

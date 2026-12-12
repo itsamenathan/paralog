@@ -1,8 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { entries, journalReferencesTable } from "@/lib/db/schema";
-import { memoryExcerpt } from "@/lib/memory-excerpt";
-import type { JournalReference } from "@/lib/entry-text";
+import { entryExcerpt } from "@/lib/entry-excerpt";
+import type { Mention } from "@/lib/entry-text";
 import { syncEntryContentIndex } from "./content-index";
 import { entryWords, readEntries } from "./entries";
 
@@ -17,7 +17,7 @@ export function references() {
     person: new Map<string, { name: string; dates: string[] }>(),
   };
   for (const row of rows) {
-    const kind = row.kind as JournalReference["kind"];
+    const kind = row.kind as Mention["kind"];
     const reference = clouds[kind].get(row.normalizedName) ?? { name: row.displayName, dates: [] };
     reference.dates.push(row.entryDate);
     clouds[kind].set(row.normalizedName, reference);
@@ -31,7 +31,7 @@ export function references() {
 export function tags() { return references().tags; }
 export function people() { return references().people; }
 
-function entriesWithReference(value: string, kind: JournalReference["kind"]) {
+function entriesWithReference(value: string, kind: Mention["kind"]) {
   const key = value.normalize("NFC").toLocaleLowerCase();
   if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(key)) return [];
   syncEntryContentIndex();
@@ -40,7 +40,7 @@ function entriesWithReference(value: string, kind: JournalReference["kind"]) {
     .innerJoin(entries, eq(journalReferencesTable.entryDate, entries.date))
     .where(and(eq(journalReferencesTable.kind, kind), eq(journalReferencesTable.normalizedName, key)))
     .orderBy(desc(entries.date)).all();
-  return readEntries(rows).map((entry) => ({ date: entry.date, excerpt: memoryExcerpt(entry.content, REFERENCE_EXCERPT_LENGTH), words: entryWords(entry) }));
+  return readEntries(rows).map((entry) => ({ date: entry.date, excerpt: entryExcerpt(entry.content, REFERENCE_EXCERPT_LENGTH), words: entryWords(entry) }));
 }
 
 export function entriesTagged(tag: string) { return entriesWithReference(tag, "tag"); }

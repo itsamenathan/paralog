@@ -109,7 +109,7 @@ test("writing saved offline does not replace a newer save from another device", 
   expect((await page.request.put(`/api/entries?date=${date}`, { data: { content: elsewhere, baseVersion: version } })).ok()).toBeTruthy();
 
   await context.setOffline(false);
-  await expect(page.locator(".sync-conflict")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load newer revision" })).toBeVisible();
   // Reconnecting asks before anything is written over the other device's save.
   await page.waitForTimeout(1_500);
   expect((await (await page.request.get(`/api/entries?date=${date}`)).json()).content).toBe(elsewhere);
@@ -218,7 +218,7 @@ test("signing out removes journal text cached on the device", async ({ page }) =
   expect(await cachedEntries(page)).toEqual([]);
 });
 
-test("signing out with unsynced writing asks first and keeps that writing", async ({ page, browserName }) => {
+test("signing out with pending writing asks first and keeps that writing", async ({ page, browserName }) => {
   const date = syncDate(browserName);
   await page.route(`**/api/entries?date=${date}`, (route) => route.request().method() === "PUT"
     ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) })
@@ -233,10 +233,10 @@ test("signing out with unsynced writing asks first and keeps that writing", asyn
   await expect(page.locator(".live-editor-host .cm-editor")).toBeVisible();
   expect((await page.request.get(`/api/entries?date=${date}`)).ok()).toBeTruthy();
 
-  page.once("dialog", (dialog) => { expect(dialog.message()).toContain("1 entry hasn’t synced yet"); void dialog.accept(); });
+  page.once("dialog", (dialog) => { expect(dialog.message()).toContain("Pending writing stays on this device"); void dialog.accept(); });
   await page.getByRole("button", { name: "Sign out" }).first().click();
   await expect(page.locator("input[type=password]")).toBeVisible();
-  // Only the unsynced day is left on the device.
+  // Only the pending day is left on the device.
   expect(await cachedEntries(page)).toEqual([`paralog:entry:${date}`]);
 
   await page.unroute(`**/api/entries?date=${date}`);

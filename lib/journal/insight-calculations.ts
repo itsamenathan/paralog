@@ -2,7 +2,7 @@ import { DATE_PATTERN } from "../iso-date.ts";
 import { indexedJournalReferences } from "../entry-journal-references.ts";
 import { mentionableText } from "../entry-text.ts";
 import { markdownBody } from "../front-matter.ts";
-import { memoryExcerpt, plainText } from "../memory-excerpt.ts";
+import { entryExcerpt, plainText } from "../entry-excerpt.ts";
 import { ownWordCount } from "../own-words.ts";
 import type { JournalSearchResult, RandomMemory, RandomMemoryScope, SearchMatchKind, WritingStats } from "../journal-insight-types";
 
@@ -86,7 +86,7 @@ export function selectRandomMemory(
     if (scope === "month" && documentMonth !== selectedMonth) return [];
     if (scope === "season" && season(documentMonth) !== season(selectedMonth)) return [];
     const words = documentWords(document);
-    return words > 0 ? [{ date: document.date, excerpt: memoryExcerpt(document.content), words }] : [];
+    return words > 0 ? [{ date: document.date, excerpt: entryExcerpt(document.content), words }] : [];
   });
   if (candidates.length === 0) return null;
   const index = Math.min(candidates.length - 1, Math.max(0, Math.floor(random() * candidates.length)));

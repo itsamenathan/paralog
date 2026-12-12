@@ -16,7 +16,7 @@ import { ownWordCount } from "../lib/own-words.ts";
 import { renderEntryPath, resolveEntryPath, validateSaveFormat } from "../lib/journal/path-format.ts";
 import { revisionChanges } from "../lib/journal/revision-diff.ts";
 import { calculateWritingStats, searchJournalDocuments, selectRandomMemory } from "../lib/journal/insight-calculations.ts";
-import { entryOutline, journalReferences, mentionBeingTyped } from "../lib/entry-text.ts";
+import { entryOutline, mentions, mentionBeingTyped } from "../lib/entry-text.ts";
 import { localClock, notificationDue } from "../lib/notifications/clock.ts";
 import { cleanSchedule, validTimezone } from "../lib/notifications/validation.ts";
 import { attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../lib/attachment-references.ts";
@@ -220,12 +220,12 @@ test("location metadata is added and updated without replacing journal content",
 });
 
 test("journal references recognize tags and people at valid boundaries", () => {
-  assert.deepEqual(journalReferences("Met @Nathan about #Paralog and #journaling_today."), [
+  assert.deepEqual(mentions("Met @Nathan about #Paralog and #journaling_today."), [
     { kind: "person", label: "Nathan", from: 4, to: 11 },
     { kind: "tag", label: "Paralog", from: 18, to: 26 },
     { kind: "tag", label: "journaling_today", from: 31, to: 48 },
   ]);
-  assert.deepEqual(journalReferences("mail@example.com https://example.com/#fragment"), []);
+  assert.deepEqual(mentions("mail@example.com https://example.com/#fragment"), []);
 });
 
 test("revision diffs report additions, deletions, and collapsed context", () => {
