@@ -65,7 +65,7 @@ An `@name` written in an **Entry** to mark someone who appears in it, so every *
 _Avoid_: Contact, user, people tag
 
 **Mention**:
-A **Tag** or a **Person** written in an **Entry**; the umbrella word for either.
+A **Tag** or a **Person** written in an **Entry**; the umbrella word for either. Searching with `#` or `@` finds the exact name for that kind of **Mention**, ignoring case. If there is no exact match, it finds names starting with the search text.
 _Avoid_: Reference, link
 
 **Attachment**:

@@ -362,6 +362,22 @@ test("journal search finds text, tags, people, and partial dates", () => {
   assert.deepEqual(searchJournalDocuments(insightDocuments, "does not exist"), []);
 });
 
+test("Mention search prefers exact names across the Journal, then falls back to prefixes", () => {
+  const entries = [
+    { date: "2026-07-03", content: "#Foobar @Annette" },
+    { date: "2026-07-02", content: "#seafood @Joanne mail@ann.example" },
+    { date: "2026-07-01", content: "#Foo @Ann" },
+  ];
+  const dates = (query, limit) => searchJournalDocuments(entries, query, limit).map((entry) => entry.date);
+  for (const query of ["#foo", "@ann"]) {
+    assert.deepEqual(dates(query), ["2026-07-01"]);
+    assert.deepEqual(dates(query, 1), ["2026-07-01"]);
+    assert.deepEqual(dates(query.slice(0, -1)), ["2026-07-03", "2026-07-01"]);
+  }
+  assert.deepEqual(dates("@annett"), ["2026-07-03"]);
+  assert.deepEqual(dates("#oo"), []);
+});
+
 test("journal search prioritizes exact dates and respects its result limit", () => {
   const results = searchJournalDocuments(insightDocuments, "2026-07-04", 1);
   assert.equal(results.length, 1);
