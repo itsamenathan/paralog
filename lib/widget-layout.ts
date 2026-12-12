@@ -122,3 +122,37 @@ export function reorderContextGroup(context: readonly ContextWidgetId[], ordered
   let next = 0;
   return context.map((id) => members.has(id) ? ordered[next++] : id);
 }
+
+// The data a Widget needs the browser to fetch. Widgets that read what the
+// screen already holds (the calendar, Memories) or fetch on their own once
+// rendered (search, writing stats) need none here.
+export type WidgetDataNeed = "references" | "activity" | "randomMemory" | "onThisDayPhotos";
+
+// Typed on every id so a new Widget has to say whether it needs data.
+const WIDGET_DATA_NEED: Record<WidgetId, WidgetDataNeed | null> = {
+  calendar: null,
+  stats: null,
+  search: null,
+  tags: "references",
+  people: "references",
+  immich: "activity",
+  onThisDay: "onThisDayPhotos",
+  archive: null,
+  github: "activity",
+  random: "randomMemory",
+};
+
+// Which shared fetches the layout calls for. A Widget that is hidden asks for
+// nothing, and so does an unknown layout (settings still loading).
+export function widgetDataNeeds(layout: WidgetLayout | null): Record<WidgetDataNeed, boolean> {
+  const needs: Record<WidgetDataNeed, boolean> = { references: false, activity: false, randomMemory: false, onThisDayPhotos: false };
+  if (!layout) return needs;
+  // The editor suggests Tags and People as the Owner types # or @, so they are
+  // loaded whether or not the Tags and People Widgets are shown.
+  needs.references = true;
+  for (const id of WIDGET_IDS) {
+    const need = WIDGET_DATA_NEED[id];
+    if (need && !layout.hidden.includes(id)) needs[need] = true;
+  }
+  return needs;
+}

@@ -1,13 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { NextResponse } from "next/server";
+import { guard } from "@/lib/request";
 import { settings, updateSettings } from "@/lib/journal";
 import { notificationSettings, updateNotificationSettings } from "@/lib/notifications";
 export const runtime = "nodejs";
-export async function GET() { if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 }); return NextResponse.json({ ...settings(), ...notificationSettings() }); }
-export async function PUT(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const GET = guard("api", () => NextResponse.json({ ...settings(), ...notificationSettings() }));
+export const PUT = guard("api", async (request) => {
   try {
     const values = await request.json();
     return NextResponse.json({ ...updateSettings(values), ...updateNotificationSettings(values) });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid settings" }, { status: 400 }); }
-}
+});

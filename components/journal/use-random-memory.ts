@@ -6,7 +6,8 @@ import type { RandomMemory, RandomMemoryScope } from "@/lib/journal-insight-type
 const SCOPE_KEY = "paralog:random-memory-scope";
 const scopes: RandomMemoryScope[] = ["all", "month", "season"];
 
-export function useRandomMemory(selected: string) {
+// `enabled` is false while the Random memory Widget is hidden: nothing is fetched then.
+export function useRandomMemory(selected: string, enabled: boolean) {
   const [scope, setScopeState] = useState<RandomMemoryScope>("all");
   const [memory, setMemory] = useState<RandomMemory | null>(null);
   const [loading, setLoading] = useState(true);
@@ -20,7 +21,7 @@ export function useRandomMemory(selected: string) {
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !enabled) return;
     const controller = new AbortController();
     let active = true;
     const query = new URLSearchParams({ date: selected, scope });
@@ -33,7 +34,7 @@ export function useRandomMemory(selected: string) {
       .catch(() => undefined)
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [ready, scope, selected, shuffle]);
+  }, [enabled, ready, scope, selected, shuffle]);
 
   const setScope = useCallback((next: RandomMemoryScope) => {
     localStorage.setItem(SCOPE_KEY, next);

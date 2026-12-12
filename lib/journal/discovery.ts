@@ -37,7 +37,8 @@ export function scanDataDirectory({ skip }: { skip?: string } = {}) {
       }
     }
   };
-  if (fs.existsSync(dataDir) && path.resolve(dataDir) !== skipped) walk(dataDir);
+  const root = dataDir();
+  if (fs.existsSync(root) && path.resolve(root) !== skipped) walk(root);
   return found;
 }
 
@@ -94,7 +95,7 @@ export function prepareJournalIndex(options: { skip?: string } = {}) {
   const unindexed = unindexedDatedFiles(options);
   if (unindexed > 0) {
     log.info(
-      `Paralog journal: ${unindexed} dated Markdown file${unindexed === 1 ? " is" : "s are"} in ${dataDir} but not in the journal. Run the Import command to bring them in (see the README).`,
+      `Paralog journal: ${unindexed} dated Markdown file${unindexed === 1 ? " is" : "s are"} in ${dataDir()} but not in the journal. Run the Import command to bring them in (see the README).`,
       { "paralog.unindexed_files": unindexed },
     );
   }

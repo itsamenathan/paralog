@@ -11,6 +11,7 @@ import { highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codem
 import { vim } from "@replit/codemirror-vim";
 import { continueMarkdownList, exitEmptyMarkdownBlock, externalDocumentChange, keepMobileCursorVisible } from "@/lib/editor/commands";
 import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } from "@/lib/editor/live-preview";
+import { mentionBeingTyped } from "@/lib/entry-text";
 import { attachmentMarkdown, type AttachmentKind, type AttachmentSummary } from "@/lib/attachment-types";
 import { propertyIconName, type PropertyIcons } from "@/lib/property-icons";
 import type { EntryCursorPlacement } from "./journal/types";
@@ -276,11 +277,10 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
             if (selection.empty) {
               const slashMatch = beforeCursor.match(/^\/([a-z-]*)$/i);
               setSlashQuery(slashMatch?.[1].toLowerCase() ?? null);
-              const referenceMatch = slashMatch ? null : beforeCursor.match(/(^|[\s([{"'.,!?;:>])([#@])([\p{L}\p{N}_-]*)$/u);
-              setReferenceQuery(referenceMatch ? {
-                kind: referenceMatch[2] === "#" ? "tag" : "person",
-                query: referenceMatch[3],
-                from: selection.head - referenceMatch[3].length,
+              const mention = slashMatch ? null : mentionBeingTyped(beforeCursor);
+              setReferenceQuery(mention ? {
+                ...mention,
+                from: selection.head - mention.query.length,
                 to: selection.head,
               } : null);
             } else {

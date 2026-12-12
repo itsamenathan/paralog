@@ -4,17 +4,16 @@ import { useEffect, useState } from "react";
 import type { DayActivity, DayPhoto } from "@/lib/day-activity-types";
 import { fromIso } from "@/components/widgets/date-utils";
 
-export function useDayContext(selected: string) {
+// `enabled` is false while no Provider Widget is shown: nothing is fetched then.
+export function useDayContext(selected: string, enabled: boolean) {
   const [activities, setActivities] = useState<DayActivity[]>([]);
   const [photos, setPhotos] = useState<DayPhoto[]>([]);
-  const [photoTotal, setPhotoTotal] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setActivities([]);
     setPhotos([]);
-    setPhotoTotal(0);
-    if (!navigator.onLine) return () => controller.abort();
+    if (!enabled || !navigator.onLine) return () => controller.abort();
     const selectedDate = fromIso(selected);
     const nextDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() + 1);
     const params = new URLSearchParams({
@@ -30,11 +29,10 @@ export function useDayContext(selected: string) {
         const photoActivity = result.activities.find((activity: DayActivity) => activity.kind === "photos");
         if (!photoActivity || photoActivity.kind !== "photos") return;
         setPhotos(photoActivity.photos);
-        setPhotoTotal(photoActivity.total);
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [selected]);
+  }, [enabled, selected]);
 
-  return { activities, photos, photoTotal };
+  return { activities, photos };
 }

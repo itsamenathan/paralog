@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { NextResponse } from "next/server";
+import { guard } from "@/lib/request";
 
 export const runtime = "nodejs";
 
@@ -22,8 +22,7 @@ function coordinate(value: string | null, minimum: number, maximum: number) {
   return Number.isFinite(number) && number >= minimum && number <= maximum ? number : null;
 }
 
-export async function GET(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const GET = guard("api", async (request) => {
   const latitude = coordinate(request.nextUrl.searchParams.get("latitude"), -90, 90);
   const longitude = coordinate(request.nextUrl.searchParams.get("longitude"), -180, 180);
   if (latitude === null || longitude === null) return NextResponse.json({ error: "Valid coordinates are required." }, { status: 400 });
@@ -57,4 +56,4 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Location lookup failed." }, { status: 502 });
   }
-}
+});

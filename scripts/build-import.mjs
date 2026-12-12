@@ -7,10 +7,14 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 
-export async function buildImport(outfile) {
+// Bundles TypeScript that uses the "@/" aliases into one file Node can run. The
+// in-process tests of the Entry store build their entry the same way, from
+// `stdin`, and write the bundle inside the repository so the external packages
+// below still resolve from its node_modules.
+export async function bundleForNode({ outfile, ...entry }) {
   await build({
     absWorkingDir: root,
-    entryPoints: ["scripts/import-entries.ts"],
+    ...entry,
     outfile,
     bundle: true,
     platform: "node",
@@ -23,6 +27,10 @@ export async function buildImport(outfile) {
     banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
     logLevel: "warning",
   });
+}
+
+export function buildImport(outfile) {
+  return bundleForNode({ entryPoints: ["scripts/import-entries.ts"], outfile });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

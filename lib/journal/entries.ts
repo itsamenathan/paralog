@@ -5,20 +5,51 @@ import path from "node:path";
 import { writeFileAtomic } from "@/lib/atomic-file";
 import { db } from "@/lib/db";
 import { entries, revisions } from "@/lib/db/schema";
-import { markdownBody } from "@/lib/front-matter";
+import { publishEntryChange } from "@/lib/entry-events";
+import { memoryExcerpt } from "@/lib/memory-excerpt";
 import { ownWordCount } from "@/lib/own-words";
+import { storedMarkdown } from "@/lib/stored-markdown";
 import { currentEntryPath, indexedEntryPath } from "./paths";
 import { settings } from "./settings";
 import { indexEntryContent } from "./content-index";
 
-function excerpt(content: string, length: number) {
-  return markdownBody(content)
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^[#>*_`~-]+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, length);
+// An Entry as read from its recorded file, with the Template it is measured
+// against: the one recorded at its first save, or the current one for an Entry
+// that has none.
+export type StoredEntry = { date: string; content: string; template: string };
+type IndexedEntry = { date: string; path: string; startingTemplate: string | null };
+
+const indexedColumns = { date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate };
+
+// The one read recipe: for entries rows (date, recorded path, starting Template),
+// read each file and settle its Template. Files that are gone are skipped. Only
+// the index says where an Entry lives; nothing here scans the data directory.
+export function readEntries(rows: IndexedEntry[]): StoredEntry[] {
+  const currentTemplate = settings().template;
+  return rows.flatMap((row) => fs.existsSync(row.path)
+    ? [{ date: row.date, content: fs.readFileSync(row.path, "utf8"), template: row.startingTemplate ?? currentTemplate }]
+    : []);
+}
+
+// The word count that decides a Written day; see ownWordCount.
+export const entryWords = (entry: StoredEntry) => ownWordCount(entry.content, entry.template);
+
+// Every Entry in the journal, newest first, for search, statistics and Random memory.
+export function journalDocuments(): StoredEntry[] {
+  return readEntries(db().select(indexedColumns).from(entries).orderBy(desc(entries.date)).all());
+}
+
+// The Template a Day's Entry is measured against (see StoredEntry). A Day with
+// no Entry yet will record the current Template when it is first saved.
+export function startingTemplateFor(date: string) {
+  return db().select({ startingTemplate: entries.startingTemplate }).from(entries).where(eq(entries.date, date)).get()?.startingTemplate ?? settings().template;
+}
+
+// Whether a Day is a Written day: its Entry has prose of its own beyond the
+// Entry properties and the Template it started from. Reads only that Day's Entry.
+export function isWrittenDay(date: string) {
+  const [entry] = readEntries(db().select(indexedColumns).from(entries).where(eq(entries.date, date)).all());
+  return entry !== undefined && entryWords(entry) > 0;
 }
 
 // Identifies what a file holds, so a save can tell whether it was written on top
@@ -27,40 +58,31 @@ export function entryVersion(content: string | null) {
   return content === null ? "" : crypto.createHash("sha256").update(content).digest("base64url");
 }
 
-const storedMarkdown = (content: string) => content.endsWith("\n") ? content : `${content}\n`;
-
 export function getEntry(date: string) {
   // Only the index says which file holds a Day's Entry; a dated file that is not
   // in the index is not an Entry until it is imported.
-  const currentTemplate = settings().template;
   const filePath = indexedEntryPath(date);
   const exists = filePath !== null;
-  const row = exists ? db().select({ startingTemplate: entries.startingTemplate }).from(entries).where(eq(entries.date, date)).get() : undefined;
   const content = exists ? fs.readFileSync(filePath, "utf8") : "";
-  const previousYears = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries)
+  const memories = readEntries(db().select(indexedColumns).from(entries)
     .where(and(like(entries.date, `____-${date.slice(5)}`), lt(entries.date, date)))
-    .orderBy(desc(entries.date)).all();
-  const memories = previousYears.flatMap((value) => {
-    if (!fs.existsSync(value.path)) return [];
-    const memory = fs.readFileSync(value.path, "utf8");
-    const words = ownWordCount(memory, value.startingTemplate ?? currentTemplate);
+    .orderBy(desc(entries.date)).all()).flatMap((entry) => {
+    const words = entryWords(entry);
     // An Entry holding only the Template is not a Memory.
-    return words > 0 ? [{ date: value.date, excerpt: excerpt(memory, 180), words }] : [];
+    return words > 0 ? [{ date: entry.date, excerpt: memoryExcerpt(entry.content), words }] : [];
   });
   const version = entryVersion(exists ? content : null);
-  // The Template this Entry is measured against: the one recorded when it was
-  // first saved, or the current one for an Entry that has none (including an
-  // Entry not saved yet, which will record the current Template).
-  const startingTemplate = row?.startingTemplate ?? currentTemplate;
-  return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: currentTemplate, startingTemplate };
+  return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: settings().template, startingTemplate: startingTemplateFor(date) };
 }
 
 export type SaveEntryResult = { saved: true; date: string; version: string } | { saved: false; conflict: true; date: string };
 
-// A base version names the copy the new content was written on top of. When the
+// The one way an Entry is saved, for the editor, Import or anything else. A base
+// version names the copy the new content was written on top of. When the
 // file has changed since, saving would discard writing nobody here has seen, so
 // the save is refused unless it would leave the file unchanged anyway. Saves
-// without a base version come from clients that predate the check.
+// without a base version come from clients that predate the check. A save that
+// goes through publishes the change event, so every open copy of the Entry hears of it.
 export function saveEntry(date: string, content: string, baseVersion?: string): SaveEntryResult {
   const filePath = currentEntryPath(date);
   const previous = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : null;
@@ -86,13 +108,11 @@ export function saveEntry(date: string, content: string, baseVersion?: string): 
   const startingTemplate = firstSave ? { startingTemplate: settings().template } : {};
   db().insert(entries).values({ date, path: filePath, updatedAt, ...startingTemplate }).onConflictDoUpdate({ target: entries.date, set: { path: filePath, updatedAt, ...startingTemplate } }).run();
   indexEntryContent(date, filePath, content);
+  publishEntryChange(date);
   return { saved: true, date, version: entryVersion(stored) };
 }
 
 export function entriesForMonth(month: string) {
-  const currentTemplate = settings().template;
-  return db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate }).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all().flatMap((row) => {
-    if (!fs.existsSync(row.path)) return [];
-    return [{ date: row.date, words: ownWordCount(fs.readFileSync(row.path, "utf8"), row.startingTemplate ?? currentTemplate) }];
-  });
+  return readEntries(db().select(indexedColumns).from(entries).where(like(entries.date, `${month}-%`)).orderBy(entries.date).all())
+    .map((entry) => ({ date: entry.date, words: entryWords(entry) }));
 }

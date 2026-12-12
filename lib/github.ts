@@ -1,6 +1,5 @@
-import type { DayProviderContext, DaySummaryActivity, DaySummaryItem } from "@/lib/day-activity-types";
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+import type { DayProvider, DayProviderContext, DaySummaryActivity, DaySummaryItem } from "./day-activity-types";
+import { shiftDate } from "./iso-date.ts";
 
 type GitHubResponse = {
   data?: {
@@ -17,33 +16,23 @@ type GitHubResponse = {
   errors?: Array<{ message?: string }>;
 };
 
-function token() {
-  return process.env.PARALOG_GITHUB_TOKEN?.trim() || null;
-}
-
-function nextDate(date: string) {
-  const value = new Date(`${date}T00:00:00.000Z`);
-  if (!DATE_PATTERN.test(date) || Number.isNaN(value.valueOf()) || value.toISOString().slice(0, 10) !== date) return null;
-  value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
-}
-
-export function githubConfigured() {
-  return Boolean(token());
-}
+type GithubDependencies = {
+  token: () => string | null;
+  fetch: typeof fetch;
+};
 
 function localMidnight(date: string, utcOffsetMinutes: number) {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day) + utcOffsetMinutes * 60_000).toISOString();
 }
 
-export async function githubActivityForDate(date: string, context: DayProviderContext): Promise<DaySummaryActivity> {
-  const apiToken = token();
-  const tomorrow = nextDate(date);
+async function githubActivityForDate(deps: GithubDependencies, date: string, context: DayProviderContext): Promise<DaySummaryActivity> {
+  const apiToken = deps.token();
+  const tomorrow = shiftDate(date, 1);
   if (!apiToken) throw new Error("GitHub is not configured.");
   if (!tomorrow) throw new Error("A valid date is required.");
 
-  const response = await fetch("https://api.github.com/graphql", {
+  const response = await deps.fetch("https://api.github.com/graphql", {
     method: "POST",
     cache: "no-store",
     headers: {
@@ -100,3 +89,16 @@ export async function githubActivityForDate(date: string, context: DayProviderCo
     items,
   };
 }
+
+export function createGithubProvider(deps: GithubDependencies): DayProvider {
+  return {
+    id: "github",
+    configured: () => Boolean(deps.token()),
+    activityForDate: (date, context) => githubActivityForDate(deps, date, context),
+  };
+}
+
+export const githubProvider = createGithubProvider({
+  token: () => process.env.PARALOG_GITHUB_TOKEN?.trim() || null,
+  fetch: (input, init) => fetch(input, init),
+});
