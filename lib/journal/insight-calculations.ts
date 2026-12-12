@@ -106,7 +106,7 @@ export function searchJournalDocuments(documents: JournalDocument[], rawQuery: s
   if (!query) return [];
   const referenceQuery = query.replace(/^[#@]/, "");
   const mentionQuery = /^[#@]/.test(query);
-  return documents.flatMap((document) => {
+  const candidates = documents.flatMap((document) => {
     const text = plainText(document.content);
     // A Mention query reads the same text the Tag/Person index reads, so the two agree.
     const normalizedBody = (mentionQuery ? mentionableText(document.content) : markdownBody(document.content)).normalize("NFC").toLocaleLowerCase();
@@ -114,15 +114,30 @@ export function searchJournalDocuments(documents: JournalDocument[], rawQuery: s
     let score = 0;
     if (document.date.includes(query)) { matches.push("date"); score += document.date === query ? 100 : 45; }
     const references = indexedJournalReferences(document.content);
-    const tagMatch = references.some((reference) => reference.kind === "tag" && reference.normalizedName.includes(referenceQuery));
-    const personMatch = references.some((reference) => reference.kind === "person" && reference.normalizedName.includes(referenceQuery));
-    if (tagMatch && (!query.startsWith("@") || query.startsWith("#"))) { matches.push("tag"); score += query.startsWith("#") ? 70 : 35; }
-    if (personMatch && (!query.startsWith("#") || query.startsWith("@"))) { matches.push("person"); score += query.startsWith("@") ? 70 : 35; }
+    const kind = query.startsWith("#") ? "tag" : "person";
+    const names = references.filter((mention) => mention.kind === kind);
+    if (mentionQuery) {
+      // Text alone (such as an email address) cannot qualify as a Mention.
+      if (!names.some((mention) => mention.normalizedName.startsWith(referenceQuery))) return [];
+      matches.push(kind);
+      score += 70;
+    } else {
+      for (const kind of ["tag", "person"] as const) {
+        if (references.some((mention) => mention.kind === kind && mention.normalizedName.includes(query))) {
+          matches.push(kind);
+          score += 35;
+        }
+      }
+    }
     if (normalizedBody.includes(query) || (!mentionQuery && text.toLocaleLowerCase().includes(query))) { matches.push("text"); score += 20; }
     if (matches.length === 0) return [];
     return [{
       result: { date: document.date, excerpt: matchingExcerpt(text, referenceQuery || query), words: documentWords(document), matches: [...new Set(matches)] },
       score,
+      exact: mentionQuery && names.some((mention) => mention.normalizedName === referenceQuery),
     }];
-  }).sort((left, right) => right.score - left.score || right.result.date.localeCompare(left.result.date)).slice(0, limit).map(({ result }) => result);
+  });
+  // Decide across the whole Journal before ranking or limiting results.
+  const exact = candidates.filter((candidate) => candidate.exact);
+  return (exact.length ? exact : candidates).sort((left, right) => right.score - left.score || right.result.date.localeCompare(left.result.date)).slice(0, limit).map(({ result }) => result);
 }
