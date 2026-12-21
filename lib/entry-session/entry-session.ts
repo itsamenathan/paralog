@@ -91,6 +91,9 @@ export function createEntrySession(options: EntrySessionOptions) {
   const savesInFlight = new Map<string, Promise<boolean>>();
   // What the server held when the open Entry was last compared with it.
   let serverContent: string | null = null;
+  // Counts saves sent for the open Entry, so a refresh can tell that one began
+  // while it was waiting for its answer.
+  let savesSent = 0;
   let autosaveTimer: unknown = null;
   let loadCount = 0;
   let loadController: AbortController | null = null;
@@ -150,6 +153,13 @@ export function createEntrySession(options: EntrySessionOptions) {
   async function refreshRemote() {
     if (!isOnline()) return;
     const date = state.date;
+    // A save of this Entry in flight, or one sent before the answer arrives, may
+    // land on either side of this read. Its answer can then be this device's own
+    // earlier writing, which would read as a change made elsewhere (a false
+    // Conflict) or, on a clean Entry, take newer writing back. The save itself
+    // reports a real change made elsewhere, and its change event refreshes again.
+    if (savesInFlight.has(date)) return;
+    const sentBefore = savesSent;
     try {
       const response = await request(`/api/entries?date=${date}`, { cache: "no-store" });
       // A failed request is answered from the offline cache, which describes an
@@ -158,7 +168,9 @@ export function createEntrySession(options: EntrySessionOptions) {
       if (response.status === 401) patch({ signedOut: true });
       if (!response.ok || response.headers.has(OFFLINE_RESPONSE_HEADER)) return;
       patch({ signedOut: false });
-      applyRemote(date, await response.json());
+      const remote: Entry = await response.json();
+      if (savesSent !== sentBefore || savesInFlight.has(date)) return;
+      applyRemote(date, remote);
     } catch {
       // Regular offline handling owns the connection state.
     }
@@ -172,7 +184,10 @@ export function createEntrySession(options: EntrySessionOptions) {
     if (latestSave.get(date) !== content) return false;
     // Background syncs save other days too; only the open entry describes what the
     // server holds for the entry this comparison protects.
-    if (date === state.date) serverContent = content;
+    if (date === state.date) {
+      serverContent = content;
+      savesSent += 1;
+    }
     try {
       let response: Response;
       let remote: Entry | undefined;

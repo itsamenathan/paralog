@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { closeBrackets, autocompletion, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
-import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, defaultHighlightStyle, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { lintKeymap } from "@codemirror/lint";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
@@ -20,16 +20,12 @@ import { PropertyIconPopover } from "./editor/property-icon-picker";
 import { SuggestionMenu, type SuggestionMenuItem } from "./editor/suggestion-menu";
 import {
   EditorView,
-  crosshairCursor,
   drawSelection,
   dropCursor,
   highlightActiveLine,
-  highlightActiveLineGutter,
   highlightSpecialChars,
   placeholder,
   keymap,
-  lineNumbers,
-  rectangularSelection,
 } from "@codemirror/view";
 
 export type LiveMarkdownEditorProps = {
@@ -79,13 +75,12 @@ function initialCursorAnchor(markdown: string, placement: EntryCursorPlacement) 
   return 0;
 }
 
-// Matches CodeMirror's `basicSetup`, with journaling-friendly undo grouping.
+// Based on CodeMirror's `basicSetup`, with journaling-friendly undo grouping.
+// Line numbers and fold markers are left out because the editor never shows a
+// gutter, and column selection because an Alt-drag starts it by accident.
 const editorSetup = [
-  lineNumbers(),
-  highlightActiveLineGutter(),
   highlightSpecialChars(),
   history({ newGroupDelay: 1000 }),
-  foldGutter(),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
@@ -94,10 +89,10 @@ const editorSetup = [
   bracketMatching(),
   closeBrackets(),
   autocompletion(),
-  rectangularSelection(),
-  crosshairCursor(),
   highlightActiveLine(),
-  highlightSelectionMatches(),
+  // basicSetup marks every copy of any selection, so selecting one letter lit up
+  // that letter across the whole Entry. Only a selected whole word marks its copies.
+  highlightSelectionMatches({ wholeWords: true }),
   keymap.of([
     ...closeBracketsKeymap,
     ...defaultKeymap,
@@ -251,7 +246,8 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
         vimCompartment.current.of([]),
         iconCompartment.current.of(propertyIconConfig.of({ icons: propertyIconsRef.current, openPicker: openIconPicker })),
         editorSetup,
-        markdown({ base: markdownLanguage }),
+        // Prose uses "<" for hearts and comparisons, not HTML tags.
+        markdown({ base: markdownLanguage, completeHTMLTags: false }),
         Prec.high(keymap.of([
           { key: "ArrowUp", run: (view) => moveLivePreviewVertically(view, -1), shift: (view) => moveLivePreviewVertically(view, -1, true) },
           { key: "ArrowDown", run: (view) => moveLivePreviewVertically(view, 1), shift: (view) => moveLivePreviewVertically(view, 1, true) },
