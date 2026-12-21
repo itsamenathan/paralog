@@ -9,7 +9,7 @@ import {
 import { propertyIconName } from "../../property-icons.ts";
 import { propertyIconConfig } from "./property-icons.ts";
 import { collectLivePreviewNodes, frontMatterEndLine, type LivePreviewNode, type PreviewRange } from "./syntax.ts";
-import { BulletWidget, ImageWidget, PropertyIconWidget, TaskCheckboxWidget } from "./widgets.ts";
+import { ImageWidget, ListGutterWidget, PropertyIconWidget, type ListGutterMarker } from "./widgets.ts";
 
 type DecorationResult = { decorations: DecorationSet; atomic: DecorationSet };
 
@@ -51,6 +51,46 @@ function fullRange(node: LivePreviewNode): PreviewRange {
   };
 }
 
+// Each column of indentation before a list marker, and the room each kind of
+// marker takes. Fixed widths let a list line hang its wrapped rows under its
+// text, whether the marker is drawn or shown as Markdown.
+const LIST_INDENT_EM = 0.75;
+const BULLET_EM = 1.4;
+const TASK_EM = 1.4;
+
+function indentColumns(whitespace: string) {
+  let columns = 0;
+  for (const character of whitespace) columns += character === "\t" ? 4 - (columns % 4) : 1;
+  return columns;
+}
+
+// The span a list line's gutter covers (its leading indentation and marker), how
+// wide it is, and what it shows.
+function listGutter(view: EditorView, node: LivePreviewNode) {
+  const line = view.state.doc.lineAt(node.lineFrom);
+  const markerFrom = node.from;
+  const markerTo = node.to;
+  const leading = view.state.sliceDoc(line.from, markerFrom);
+  // Inside a quote the text before the marker is the quote's own syntax.
+  const from = /^\s*$/.test(leading) ? line.from : markerFrom;
+  const indent = from === line.from ? indentColumns(leading) * LIST_INDENT_EM : 0;
+  let marker: ListGutterMarker;
+  let markerWidth: number;
+  if (node.kind === "task") {
+    marker = { kind: "task", checked: Boolean(node.attributes?.checked), checkboxPosition: Number(node.attributes?.checkboxPosition ?? markerFrom) };
+    markerWidth = TASK_EM;
+  } else if (node.attributes?.ordered) {
+    const label = view.state.sliceDoc(markerFrom, markerTo).trim();
+    marker = { kind: "ordered", label };
+    markerWidth = Math.max(BULLET_EM, label.length * 0.55 + 0.4);
+  } else {
+    marker = { kind: "bullet" };
+    markerWidth = BULLET_EM;
+  }
+  const em = (value: number) => `${Number(value.toFixed(2))}em`;
+  return { from, to: markerTo, marker, indent: em(indent), width: em(indent + markerWidth) };
+}
+
 export function buildLivePreviewDecorations(view: EditorView): DecorationResult {
   const decorations: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
@@ -61,6 +101,7 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
   const iconConfig = view.state.facet(propertyIconConfig);
   const nodes = collectLivePreviewNodes(view.state, view.visibleRanges as readonly PreviewRange[], activeLine);
   const lineClasses = new Map<number, Set<string>>();
+  const lineStyles = new Map<number, string>();
   const hidden: PreviewRange[] = [];
 
   const addLineClass = (lineFrom: number, ...classNames: string[]) => {
@@ -136,13 +177,22 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
       addMark(node.from, node.to, "cm-live-strike");
     } else if (node.kind === "inline-code") {
       addMark(node.from, node.to, "cm-live-code");
-    } else if (node.kind === "task" && inactive(node)) {
-      addReplacement(node, Decoration.replace({
-        widget: new TaskCheckboxWidget(Boolean(node.attributes?.checked), Number(node.attributes?.checkboxPosition ?? node.from)),
-      }));
-      continue;
-    } else if (node.kind === "list-marker" && inactive(node) && !node.attributes?.ordered) {
-      addReplacement(node, Decoration.replace({ widget: new BulletWidget() }));
+    } else if (node.kind === "task" || node.kind === "list-marker") {
+      // Only the outermost marker on a line sets its hanging indent.
+      if (lineStyles.has(node.lineFrom)) continue;
+      const gutter = listGutter(view, node);
+      addLineClass(node.lineFrom, "cm-live-list");
+      lineStyles.set(node.lineFrom, `--list-hang: ${gutter.width}`);
+      if (inactive(node)) {
+        if (addNonOverlappingPreviewRange(hidden, gutter)) {
+          const replacement = Decoration.replace({ widget: new ListGutterWidget(gutter.marker, gutter.indent, gutter.width) }).range(gutter.from, gutter.to);
+          decorations.push(replacement);
+          atomic.push(replacement);
+        }
+      } else {
+        // The Markdown takes at least the gutter's room, so the text does not move.
+        decorations.push(Decoration.mark({ class: "cm-live-list-gutter cm-live-list-gutter-source", attributes: { style: `min-width: ${gutter.width}` } }).range(gutter.from, gutter.to));
+      }
       continue;
     } else if (node.kind === "image") {
       const src = String(node.attributes?.href ?? "");
@@ -184,7 +234,8 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
   }
 
   for (const [lineFrom, classes] of lineClasses) {
-    decorations.push(Decoration.line({ class: [...classes].join(" ") }).range(lineFrom));
+    const style = lineStyles.get(lineFrom);
+    decorations.push(Decoration.line({ class: [...classes].join(" "), ...(style ? { attributes: { style } } : {}) }).range(lineFrom));
   }
   return {
     decorations: Decoration.set(decorations, true),

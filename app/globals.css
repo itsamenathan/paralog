@@ -465,7 +465,12 @@ button.heatmap-cell:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .live-editor-host .cm-live-h3 { font-size: 1.28em; }
 .live-editor-host .cm-live-h4, .live-editor-host .cm-live-h5, .live-editor-host .cm-live-h6 { font-size: 1.08em; }
 .live-editor-host .cm-live-quote { margin-left: 2px; padding-left: 14px; border-left: 3px solid var(--accent); color: var(--muted); font-style: italic; }
+/* A list line hangs its wrapped rows under its text: the gutter holding the
+   indentation and marker is --list-hang wide, set per line by Live Preview. */
+.live-editor-host .cm-line.cm-live-list { padding-left: calc(7px + var(--list-hang)); text-indent: calc(-1 * var(--list-hang)); }
+.cm-live-list-gutter { display: inline-block; box-sizing: border-box; text-indent: 0; white-space: pre; vertical-align: baseline; }
 .cm-live-bullet { display: inline-block; width: 1.2em; color: var(--accent); font-weight: 800; }
+.cm-live-list-number { color: var(--muted); font-variant-numeric: tabular-nums; }
 .cm-live-task-checkbox {
   appearance: none;
   display: inline-grid;

@@ -72,40 +72,53 @@ export class ImageWidget extends WidgetType {
   }
 }
 
-export class BulletWidget extends WidgetType {
-  toDOM() {
-    const bullet = document.createElement("span");
-    bullet.className = "cm-live-bullet";
-    bullet.textContent = "•";
-    return bullet;
-  }
-}
+export type ListGutterMarker =
+  | { kind: "bullet" }
+  | { kind: "ordered"; label: string }
+  | { kind: "task"; checked: boolean; checkboxPosition: number };
 
-export class TaskCheckboxWidget extends WidgetType {
-  private checked: boolean;
-  private checkboxPosition: number;
+// A list item's indentation and marker, drawn as one fixed-width gutter so the
+// item's wrapped rows can hang under its text. See listGutter in decorations.
+export class ListGutterWidget extends WidgetType {
+  private marker: ListGutterMarker;
+  private indent: string;
+  private width: string;
 
-  constructor(checked: boolean, checkboxPosition: number) {
+  constructor(marker: ListGutterMarker, indent: string, width: string) {
     super();
-    this.checked = checked;
-    this.checkboxPosition = checkboxPosition;
+    this.marker = marker;
+    this.indent = indent;
+    this.width = width;
   }
-  eq(widget: TaskCheckboxWidget) {
-    return widget.checked === this.checked && widget.checkboxPosition === this.checkboxPosition;
+  eq(widget: ListGutterWidget) {
+    return widget.indent === this.indent && widget.width === this.width && JSON.stringify(widget.marker) === JSON.stringify(this.marker);
   }
   toDOM(view: EditorView) {
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "cm-live-task-checkbox";
-    checkbox.checked = this.checked;
-    checkbox.tabIndex = -1;
-    checkbox.setAttribute("aria-label", this.checked ? "Mark task incomplete" : "Mark task complete");
-    checkbox.addEventListener("mousedown", (event) => event.preventDefault());
-    checkbox.addEventListener("click", (event) => {
-      event.preventDefault();
-      view.dispatch({ changes: { from: this.checkboxPosition, to: this.checkboxPosition + 1, insert: this.checked ? " " : "x" } });
-      view.focus();
-    });
-    return checkbox;
+    const gutter = document.createElement("span");
+    gutter.className = "cm-live-list-gutter";
+    gutter.style.width = this.width;
+    gutter.style.paddingLeft = this.indent;
+    const marker = this.marker;
+    if (marker.kind === "task") {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "cm-live-task-checkbox";
+      checkbox.checked = marker.checked;
+      checkbox.tabIndex = -1;
+      checkbox.setAttribute("aria-label", marker.checked ? "Mark task incomplete" : "Mark task complete");
+      checkbox.addEventListener("mousedown", (event) => event.preventDefault());
+      checkbox.addEventListener("click", (event) => {
+        event.preventDefault();
+        view.dispatch({ changes: { from: marker.checkboxPosition, to: marker.checkboxPosition + 1, insert: marker.checked ? " " : "x" } });
+        view.focus();
+      });
+      gutter.append(checkbox);
+    } else {
+      const label = document.createElement("span");
+      label.className = marker.kind === "bullet" ? "cm-live-bullet" : "cm-live-list-number";
+      label.textContent = marker.kind === "bullet" ? "•" : marker.label;
+      gutter.append(label);
+    }
+    return gutter;
   }
 }

@@ -121,6 +121,33 @@ test("reveals only the inline formatting the cursor touches, as Obsidian does", 
   expect(await sourceValue(page)).toBe(markdown);
 });
 
+test("wrapped list items hang under their text, nested or not, with or without the cursor on them", async ({ page, browserName }) => {
+  const markdown = "Lists that wrap.\n\n- A first bullet that is long enough to wrap onto at least one more row in the editor at this width.\n  - A nested bullet that is also long enough to wrap onto at least one more row in the editor at this width.\n";
+  await seedEntry(page, browserName === "webkit" ? "2098-01-26" : "2098-01-25", markdown);
+  // The left edge of every row of a line's text, leaving out its gutter.
+  const rowLefts = (startsWith: string) => page.locator(".cm-line").evaluateAll((lines, text) => {
+    const line = lines.find((candidate) => candidate.textContent?.replace(/^[-•\s]+/, "").startsWith(text))!;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const lefts = new Set<number>();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest(".cm-live-list-gutter")) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) lefts.add(Math.round(rect.left));
+    }
+    return [...lefts];
+  }, startsWith);
+
+  for (const item of ["A first bullet", "A nested bullet"]) expect(await rowLefts(item)).toHaveLength(1);
+  const [outer] = await rowLefts("A first bullet");
+  const [nested] = await rowLefts("A nested bullet");
+  expect(nested).toBeGreaterThan(outer);
+
+  await clickInEditor(page, () => pointAtTextOffset(page, "•A nested", 8));
+  await expect(page.locator(".cm-line").filter({ hasText: "- A nested" })).toHaveCount(1);
+  expect(await rowLefts("A nested bullet")).toEqual([nested]);
+});
+
 test("Ctrl/Cmd+B, I and K toggle formatting and typing * wraps a selection", async ({ page, browserName }) => {
   const modifier = browserName === "webkit" ? "Meta" : "Control";
   const day = browserName === "webkit" ? "2098-01-24" : "2098-01-23";
