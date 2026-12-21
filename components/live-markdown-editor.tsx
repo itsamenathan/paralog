@@ -10,6 +10,7 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
 import { vim } from "@replit/codemirror-vim";
 import { continueMarkdownList, exitEmptyMarkdownBlock, externalDocumentChange, keepMobileCursorVisible } from "@/lib/editor/commands";
+import { toggleInlineMarkup, toggleLink, wrapSelectionOnInput, type InlineMarkup } from "@/lib/editor/markup";
 import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } from "@/lib/editor/live-preview";
 import { mentionBeingTyped } from "@/lib/entry-text";
 import { attachmentMarkdown, type AttachmentKind, type AttachmentSummary } from "@/lib/attachment-types";
@@ -251,9 +252,14 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
         Prec.high(keymap.of([
           { key: "ArrowUp", run: (view) => moveLivePreviewVertically(view, -1), shift: (view) => moveLivePreviewVertically(view, -1, true) },
           { key: "ArrowDown", run: (view) => moveLivePreviewVertically(view, 1), shift: (view) => moveLivePreviewVertically(view, 1, true) },
+          // Mod-i would otherwise select the enclosing syntax node.
+          { key: "Mod-b", run: toggleInlineMarkup("bold"), preventDefault: true },
+          { key: "Mod-i", run: toggleInlineMarkup("italic"), preventDefault: true },
+          { key: "Mod-k", run: toggleLink, preventDefault: true },
           { key: "Tab", run: indentMore },
           { key: "Shift-Tab", run: indentLess },
         ])),
+        EditorView.inputHandler.of(wrapSelectionOnInput),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           spellcheck: "true",
@@ -370,16 +376,11 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
     onJumpHandled();
   }, [jumpToLine, onJumpHandled]);
 
-  function wrap(prefix: string, suffix = prefix, placeholderText = "text") {
+  // The toolbar and selection buttons toggle the same way as Ctrl/Cmd+B and I.
+  function format(kind: InlineMarkup) {
     const view = editor.current;
     if (!view) return;
-    const selection = view.state.selection.main;
-    const selected = view.state.doc.sliceString(selection.from, selection.to);
-    const content = selected || placeholderText;
-    view.dispatch({
-      changes: { from: selection.from, to: selection.to, insert: `${prefix}${content}${suffix}` },
-      selection: { anchor: selection.from + prefix.length, head: selection.from + prefix.length + content.length },
-    });
+    toggleInlineMarkup(kind)(view);
     view.focus();
   }
 
@@ -428,9 +429,9 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
     undo: () => { if (editor.current) undo(editor.current); },
     redo: () => { if (editor.current) redo(editor.current); },
     heading: cycleHeading,
-    bold: () => wrap("**"),
-    italic: () => wrap("*"),
-    code: () => wrap("`"),
+    bold: () => format("bold"),
+    italic: () => format("italic"),
+    code: () => format("code"),
     link: () => setShowLinkInput(true),
     list: () => prefixLine("- "),
     quote: () => prefixLine("> "),
@@ -544,10 +545,10 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
     <SuggestionMenu menuRef={menuRef} items={menuItems} activeIndex={menuIndex} label={menuLabel} onActiveIndexChange={selectMenuIndex} />
     <div ref={host} className="live-editor-host" />
     {hasSelection && <div className="mobile-selection-toolbar" role="toolbar" aria-label="Format selected text">
-      <button type="button" aria-label="Bold selection" onClick={() => wrap("**")}>B</button>
-      <button type="button" aria-label="Italicize selection" onClick={() => wrap("*")}><i>I</i></button>
+      <button type="button" aria-label="Bold selection" onClick={() => format("bold")}>B</button>
+      <button type="button" aria-label="Italicize selection" onClick={() => format("italic")}><i>I</i></button>
       <button type="button" aria-label="Link selection" onClick={() => setShowLinkInput(true)}>↗</button>
-      <button type="button" aria-label="Code selection" onClick={() => wrap("`")}>{"<>"}</button>
+      <button type="button" aria-label="Code selection" onClick={() => format("code")}>{"<>"}</button>
     </div>}
     <AttachmentPicker open={pickerMode !== null} mode={pickerMode || "all"} entryDate={entryDate} online={online} onClose={() => setPickerMode(null)} onInsert={(markdown) => insertMarkdown(markdown, pickerPosition ?? undefined)} onBeforeNavigate={onBeforeAttachmentNavigation} />
     {iconProperty && <PropertyIconPopover

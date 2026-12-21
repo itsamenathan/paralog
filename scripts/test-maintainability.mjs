@@ -7,6 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { entryMap, mergeCalendarEntries } from "../lib/calendar-entries.ts";
 import { exitEmptyMarkdownBlock, externalDocumentChange } from "../lib/editor/commands.ts";
+import { toggleInlineMarkupSpec, toggleLinkSpec, wrapSelectionSpec } from "../lib/editor/markup.ts";
 import { addNonOverlappingPreviewRange } from "../lib/editor/live-preview/decorations.ts";
 import { mapPointerAnchor } from "../lib/editor/live-preview/dom-position.ts";
 import { collectLivePreviewNodes, frontMatterEndLine } from "../lib/editor/live-preview/syntax.ts";
@@ -618,6 +619,8 @@ test("Live Preview syntax model uses GFM structure and exact marker ranges", () 
   const strong = nodes.find((node) => node.kind === "strong");
   assert.equal(state.sliceDoc(strong.from, strong.to), "bold");
   assert.deepEqual(strong.markerRanges.map((range) => state.sliceDoc(range.from, range.to)), ["**", "**"]);
+  const link = nodes.find((node) => node.kind === "link");
+  assert.deepEqual(link.markerRanges.map((range) => state.sliceDoc(range.from, range.to)), ["[", "](https://example.com)"]);
 });
 
 test("Live Preview syntax model excludes references and URLs inside protected Markdown", () => {
@@ -644,6 +647,62 @@ test("Live Preview syntax model preserves metadata boundaries and incomplete act
   assert.deepEqual(nodes.filter((node) => node.kind === "metadata").map((node) => node.attributes.role), ["start", "field", "field", "end"]);
   const incomplete = nodes.find((node) => node.kind === "strong" && node.markerRanges?.length === 0);
   assert.equal(state.sliceDoc(incomplete.from, incomplete.to), "unfinished");
+});
+
+function selectedState(doc, anchor, head = anchor) {
+  return EditorState.create({ doc, selection: { anchor, head }, extensions: [markdown({ base: markdownLanguage })] });
+}
+
+function applied(state, spec) {
+  const next = state.update(spec).state;
+  const { from, to } = next.selection.main;
+  return { doc: next.doc.toString(), selected: next.sliceDoc(from, to), cursor: from };
+}
+
+test("bold, italic and code toggle on around a selection and off inside the formatting", () => {
+  assert.deepEqual(applied(selectedState("a word here", 2, 6), toggleInlineMarkupSpec(selectedState("a word here", 2, 6), "bold")), { doc: "a **word** here", selected: "word", cursor: 4 });
+  for (const position of [4, 6, 8, 10]) {
+    const state = selectedState("a **word** here", position);
+    assert.equal(applied(state, toggleInlineMarkupSpec(state, "bold")).doc, "a word here", `cursor at ${position}`);
+  }
+  const selectedBold = selectedState("a **word** here", 4, 8);
+  assert.deepEqual(applied(selectedBold, toggleInlineMarkupSpec(selectedBold, "bold")), { doc: "a word here", selected: "word", cursor: 2 });
+  const italicInBold = selectedState("a **bold *and* more** here", 11);
+  assert.equal(applied(italicInBold, toggleInlineMarkupSpec(italicInBold, "italic")).doc, "a **bold and more** here");
+  const plainInBold = selectedState("a **bold** here", 6);
+  assert.equal(applied(plainInBold, toggleInlineMarkupSpec(plainInBold, "italic")).doc, "a **bo**ld** here", "italic inside bold opens an italic pair");
+  const code = selectedState("run `npm test` now", 8);
+  assert.equal(applied(code, toggleInlineMarkupSpec(code, "code")).doc, "run npm test now");
+});
+
+test("bold at a bare cursor writes an empty pair to type into, and toggling again removes it", () => {
+  const empty = selectedState("note ", 5);
+  const opened = empty.update(toggleInlineMarkupSpec(empty, "bold")).state;
+  assert.equal(opened.doc.toString(), "note ****");
+  assert.equal(opened.selection.main.head, 7);
+  assert.equal(applied(opened, toggleInlineMarkupSpec(opened, "bold")).doc, "note ");
+});
+
+test("Ctrl+K links selected text, links a selected address and unlinks a link", () => {
+  const text = selectedState("see the docs today", 8, 12);
+  assert.deepEqual(applied(text, toggleLinkSpec(text)), { doc: "see the [docs]() today", selected: "", cursor: 15 });
+  const url = selectedState("see https://example.com today", 4, 23);
+  assert.deepEqual(applied(url, toggleLinkSpec(url)), { doc: "see [](https://example.com) today", selected: "", cursor: 5 });
+  const bare = selectedState("see ", 4);
+  assert.deepEqual(applied(bare, toggleLinkSpec(bare)), { doc: "see []()", selected: "", cursor: 5 });
+  const link = selectedState("see [the docs](https://example.com) today", 9);
+  assert.deepEqual(applied(link, toggleLinkSpec(link)), { doc: "see the docs today", selected: "", cursor: 8 });
+});
+
+test("typing a formatting character around selected text wraps it instead of replacing it", () => {
+  const state = selectedState("a word here", 6, 2);
+  const once = state.update(wrapSelectionSpec(state, "*")).state;
+  assert.equal(once.doc.toString(), "a *word* here");
+  assert.equal(once.sliceDoc(once.selection.main.from, once.selection.main.to), "word");
+  assert.equal(once.update(wrapSelectionSpec(once, "*")).state.doc.toString(), "a **word** here");
+  for (const character of ["_", "~", "`"]) assert.equal(applied(state, wrapSelectionSpec(state, character)).doc, `a ${character}word${character} here`);
+  assert.equal(wrapSelectionSpec(state, "x"), null);
+  assert.equal(wrapSelectionSpec(selectedState("a word", 2), "*"), null);
 });
 
 test("Live Preview replacement ranges cannot overlap", () => {

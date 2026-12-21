@@ -38,16 +38,22 @@ export class PropertyIconWidget extends WidgetType {
 export class ImageWidget extends WidgetType {
   private src: string;
   private alt: string;
+  // Shown under its own Markdown while that is being edited.
+  private underSource: boolean;
 
-  constructor(src: string, alt: string) {
+  constructor(src: string, alt: string, underSource = false) {
     super();
     this.src = src;
     this.alt = alt;
+    this.underSource = underSource;
   }
-  eq(widget: ImageWidget) { return widget.src === this.src && widget.alt === this.alt; }
+  eq(widget: ImageWidget) { return widget.src === this.src && widget.alt === this.alt && widget.underSource === this.underSource; }
+  // Clicks on the picture under the source place the cursor, rather than being
+  // swallowed by the widget.
+  ignoreEvent() { return !this.underSource; }
   toDOM(view: EditorView) {
     const figure = document.createElement("figure");
-    figure.className = "cm-live-image";
+    figure.className = this.underSource ? "cm-live-image cm-live-image-under-source" : "cm-live-image";
     const image = document.createElement("img");
     image.src = this.src;
     image.alt = this.alt;
