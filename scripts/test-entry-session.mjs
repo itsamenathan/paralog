@@ -247,6 +247,50 @@ test("a change made elsewhere never replaces an unsaved edit; it waits as a Conf
   assert.deepEqual(server.puts(), []);
 });
 
+test("a refresh answered after this device's own autosave started is not a Conflict", async () => {
+  const { session, server, clock, state } = await opened();
+  session.edit("first");
+  await clock.advance(850);
+  session.edit("first, second");
+  // The refresh (focus, the 30-second poll or a change event) reads the server
+  // before the autosave lands, and its answer arrives after the save began.
+  const answer = Promise.withResolvers();
+  const respond = server.fetch.bind(server);
+  server.fetch = async (url, init) => {
+    if ((init?.method ?? "GET") !== "GET") return respond(url, init);
+    const response = await respond(url, init);
+    await answer.promise;
+    return response;
+  };
+  const refresh = session.refreshRemote();
+  await clock.advance(850);
+  answer.resolve();
+  await refresh;
+  await settle();
+  assert.equal(state().conflict, null);
+  assert.equal(server.files.get(DAY), "first, second\n");
+  assert.equal(state().entry.content, "first, second", "the stale answer does not take the writing back");
+  assert.equal(state().saveState, "saved");
+});
+
+test("a refresh read while this device's save is still in flight is not a Conflict", async () => {
+  const { session, server, clock, state } = await opened();
+  session.edit("first");
+  await clock.advance(850);
+  const slow = Promise.withResolvers();
+  const respond = server.fetch.bind(server);
+  server.fetch = async (url, init) => { if (init?.method === "PUT") await slow.promise; return respond(url, init); };
+  session.edit("first, second");
+  await clock.advance(850);
+  assert.equal(state().saveState, "saving");
+  await session.refreshRemote();
+  assert.equal(state().conflict, null);
+  slow.resolve();
+  await settle();
+  assert.equal(state().conflict, null);
+  assert.equal(server.files.get(DAY), "first, second\n");
+});
+
 test("a copy served from the offline cache is not treated as a change made elsewhere", async () => {
   const server = fakeServer();
   server.writeElsewhere(DAY, "current");
