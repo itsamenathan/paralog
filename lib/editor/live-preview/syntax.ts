@@ -208,7 +208,9 @@ export function collectLivePreviewNodes(
           return;
         }
         if (cursor.name === "Link" || cursor.name === "Image") {
-          const markerRanges = directChildRanges(node, "LinkMark");
+          const marks = directChildRanges(node, "LinkMark");
+          // Everything after the label, `](address "title")`, is syntax, not just the brackets.
+          const markerRanges = marks.length >= 2 ? [marks[0], { from: marks[1].from, to: node.to }] : marks;
           const match = text.match(cursor.name === "Image" ? /^!\[([^\]]*)\]\(([^)]+)\)$/ : /^\[([^\]]+)\]\(([^)]+)\)$/);
           if (!match) return;
           const labelOffset = cursor.name === "Image" ? 2 : 1;

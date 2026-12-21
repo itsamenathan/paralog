@@ -9,7 +9,7 @@ import {
 import { propertyIconName } from "../../property-icons.ts";
 import { propertyIconConfig } from "./property-icons.ts";
 import { collectLivePreviewNodes, frontMatterEndLine, type LivePreviewNode, type PreviewRange } from "./syntax.ts";
-import { BulletWidget, ImageWidget, PropertyIconWidget, TaskCheckboxWidget } from "./widgets.ts";
+import { ImageWidget, ListGutterWidget, PropertyIconWidget, type ListGutterMarker } from "./widgets.ts";
 
 type DecorationResult = { decorations: DecorationSet; atomic: DecorationSet };
 
@@ -36,6 +36,61 @@ function navigationAttributes(href: string) {
   };
 }
 
+// Formatting that belongs to a whole line: its markers show while the cursor is
+// anywhere on that line. Everything else is inline and shows its markers only
+// while the selection touches it, as Obsidian does, so typing in a long
+// paragraph does not turn every bold word and link in it back into Markdown.
+const lineKinds = new Set<LivePreviewNode["kind"]>(["heading", "quote", "list-marker", "task", "code-block", "metadata"]);
+
+function fullRange(node: LivePreviewNode): PreviewRange {
+  if (node.attributes?.fullFrom !== undefined) return { from: Number(node.attributes.fullFrom), to: Number(node.attributes.fullTo) };
+  const markers = node.markerRanges ?? [];
+  return {
+    from: Math.min(node.from, ...markers.map((marker) => marker.from)),
+    to: Math.max(node.to, ...markers.map((marker) => marker.to)),
+  };
+}
+
+// Each column of indentation before a list marker, and the room each kind of
+// marker takes. Fixed widths let a list line hang its wrapped rows under its
+// text, whether the marker is drawn or shown as Markdown.
+const LIST_INDENT_EM = 0.75;
+const BULLET_EM = 1.4;
+const TASK_EM = 1.4;
+
+function indentColumns(whitespace: string) {
+  let columns = 0;
+  for (const character of whitespace) columns += character === "\t" ? 4 - (columns % 4) : 1;
+  return columns;
+}
+
+// The span a list line's gutter covers (its leading indentation and marker), how
+// wide it is, and what it shows.
+function listGutter(view: EditorView, node: LivePreviewNode) {
+  const line = view.state.doc.lineAt(node.lineFrom);
+  const markerFrom = node.from;
+  const markerTo = node.to;
+  const leading = view.state.sliceDoc(line.from, markerFrom);
+  // Inside a quote the text before the marker is the quote's own syntax.
+  const from = /^\s*$/.test(leading) ? line.from : markerFrom;
+  const indent = from === line.from ? indentColumns(leading) * LIST_INDENT_EM : 0;
+  let marker: ListGutterMarker;
+  let markerWidth: number;
+  if (node.kind === "task") {
+    marker = { kind: "task", checked: Boolean(node.attributes?.checked), checkboxPosition: Number(node.attributes?.checkboxPosition ?? markerFrom) };
+    markerWidth = TASK_EM;
+  } else if (node.attributes?.ordered) {
+    const label = view.state.sliceDoc(markerFrom, markerTo).trim();
+    marker = { kind: "ordered", label };
+    markerWidth = Math.max(BULLET_EM, label.length * 0.55 + 0.4);
+  } else {
+    marker = { kind: "bullet" };
+    markerWidth = BULLET_EM;
+  }
+  const em = (value: number) => `${Number(value.toFixed(2))}em`;
+  return { from, to: markerTo, marker, indent: em(indent), width: em(indent + markerWidth) };
+}
+
 export function buildLivePreviewDecorations(view: EditorView): DecorationResult {
   const decorations: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
@@ -46,6 +101,7 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
   const iconConfig = view.state.facet(propertyIconConfig);
   const nodes = collectLivePreviewNodes(view.state, view.visibleRanges as readonly PreviewRange[], activeLine);
   const lineClasses = new Map<number, Set<string>>();
+  const lineStyles = new Map<number, string>();
   const hidden: PreviewRange[] = [];
 
   const addLineClass = (lineFrom: number, ...classNames: string[]) => {
@@ -70,7 +126,12 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
     decorations.push(range);
     atomic.push(range);
   };
-  const inactive = (node: LivePreviewNode) => view.state.doc.lineAt(node.lineFrom).number !== activeLine;
+  const selections = view.state.selection.ranges;
+  const inactive = (node: LivePreviewNode) => {
+    if (lineKinds.has(node.kind)) return view.state.doc.lineAt(node.lineFrom).number !== activeLine;
+    const { from, to } = fullRange(node);
+    return !selections.some((range) => range.from <= to && range.to >= from);
+  };
 
   for (const node of nodes) {
     if (node.kind === "metadata") {
@@ -116,19 +177,33 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
       addMark(node.from, node.to, "cm-live-strike");
     } else if (node.kind === "inline-code") {
       addMark(node.from, node.to, "cm-live-code");
-    } else if (node.kind === "task" && inactive(node)) {
-      addReplacement(node, Decoration.replace({
-        widget: new TaskCheckboxWidget(Boolean(node.attributes?.checked), Number(node.attributes?.checkboxPosition ?? node.from)),
-      }));
+    } else if (node.kind === "task" || node.kind === "list-marker") {
+      // Only the outermost marker on a line sets its hanging indent.
+      if (lineStyles.has(node.lineFrom)) continue;
+      const gutter = listGutter(view, node);
+      addLineClass(node.lineFrom, "cm-live-list");
+      lineStyles.set(node.lineFrom, `--list-hang: ${gutter.width}`);
+      if (inactive(node)) {
+        if (addNonOverlappingPreviewRange(hidden, gutter)) {
+          const replacement = Decoration.replace({ widget: new ListGutterWidget(gutter.marker, gutter.indent, gutter.width) }).range(gutter.from, gutter.to);
+          decorations.push(replacement);
+          atomic.push(replacement);
+        }
+      } else {
+        // The Markdown takes at least the gutter's room, so the text does not move.
+        decorations.push(Decoration.mark({ class: "cm-live-list-gutter cm-live-list-gutter-source", attributes: { style: `min-width: ${gutter.width}` } }).range(gutter.from, gutter.to));
+      }
       continue;
-    } else if (node.kind === "list-marker" && inactive(node) && !node.attributes?.ordered) {
-      addReplacement(node, Decoration.replace({ widget: new BulletWidget() }));
-      continue;
-    } else if (node.kind === "image" && inactive(node)) {
-      addReplacement(node, Decoration.replace({
-        widget: new ImageWidget(String(node.attributes?.href ?? ""), String(node.attributes?.label ?? "")),
-      }));
-      continue;
+    } else if (node.kind === "image") {
+      const src = String(node.attributes?.href ?? "");
+      const alt = String(node.attributes?.label ?? "");
+      if (inactive(node)) {
+        addReplacement(node, Decoration.replace({ widget: new ImageWidget(src, alt) }));
+        continue;
+      }
+      // While its Markdown is being edited the picture stays, under the source,
+      // so the lines after it do not jump.
+      decorations.push(Decoration.widget({ widget: new ImageWidget(src, alt, true), side: 1 }).range(fullRange(node).to));
     } else if (node.kind === "link") {
       const href = String(node.attributes?.href ?? "");
       if (inactive(node) && validNavigationHref(href)) {
@@ -159,7 +234,8 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
   }
 
   for (const [lineFrom, classes] of lineClasses) {
-    decorations.push(Decoration.line({ class: [...classes].join(" ") }).range(lineFrom));
+    const style = lineStyles.get(lineFrom);
+    decorations.push(Decoration.line({ class: [...classes].join(" "), ...(style ? { attributes: { style } } : {}) }).range(lineFrom));
   }
   return {
     decorations: Decoration.set(decorations, true),
@@ -172,30 +248,22 @@ export const livePreviewDecorations: Extension = (() => {
     class {
       decorations: DecorationSet;
       atomic: DecorationSet;
-      activeLine: number;
-      selectionEmpty: boolean;
 
       constructor(view: EditorView) {
         ({ decorations: this.decorations, atomic: this.atomic } = buildLivePreviewDecorations(view));
-        this.activeLine = view.state.doc.lineAt(view.state.selection.main.head).number;
-        this.selectionEmpty = view.state.selection.main.empty;
         view.requestMeasure();
       }
 
       update(update: ViewUpdate) {
-        const activeLine = update.state.doc.lineAt(update.state.selection.main.head).number;
-        const selectionEmpty = update.state.selection.main.empty;
-        const selectionAffectsDecorations = update.selectionSet
-          && (activeLine !== this.activeLine || selectionEmpty !== this.selectionEmpty);
+        // Inline formatting reveals its markers when the selection touches it, so
+        // any selection change can change what is shown.
         // A compartment reconfigure sets none of the update flags, so the
         // property icon config has to be compared directly.
         const iconConfigChanged = update.state.facet(propertyIconConfig) !== update.startState.facet(propertyIconConfig);
-        if (update.docChanged || update.viewportChanged || update.focusChanged || selectionAffectsDecorations || iconConfigChanged) {
+        if (update.docChanged || update.viewportChanged || update.focusChanged || update.selectionSet || iconConfigChanged) {
           ({ decorations: this.decorations, atomic: this.atomic } = buildLivePreviewDecorations(update.view));
           update.view.requestMeasure();
         }
-        this.activeLine = activeLine;
-        this.selectionEmpty = selectionEmpty;
       }
     },
     { decorations: (value) => value.decorations },

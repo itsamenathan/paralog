@@ -98,6 +98,85 @@ test("reveals active syntax without changing Markdown", async ({ page }) => {
   await expect(page.locator("a.cm-live-navigation").filter({ hasText: "link" })).toHaveCount(1);
 });
 
+test("reveals only the inline formatting the cursor touches, as Obsidian does", async ({ page, browserName }) => {
+  const markdown = "A plain first line keeps the fixture simple.\n\nPlain start, then **bold words** and a [link](https://example.com) at the end.\n";
+  await seedEntry(page, browserName === "webkit" ? "2098-01-22" : "2098-01-21", markdown);
+  const line = page.locator(".cm-line").filter({ hasText: "Plain start" }).first();
+
+  await clickInEditor(page, () => pointAtTextOffset(page, "Plain start", 3));
+  await expect(line).not.toContainText("**");
+  await expect(line).not.toContainText("](https://");
+  await expect(line.locator("a.cm-live-navigation")).toHaveText("link");
+  await expect(line).not.toContainText("example.com");
+
+  await page.keyboard.press("End");
+  for (let step = 0; step < " at the end.".length + 1; step += 1) await page.keyboard.press("ArrowLeft");
+  await expect(line).toContainText("[link](https://example.com)");
+  await expect(line).not.toContainText("**");
+
+  await page.keyboard.press("Home");
+  for (let step = 0; step < "Plain start, then **b".length; step += 1) await page.keyboard.press("ArrowRight");
+  await expect(line).toContainText("**bold words**");
+  await expect(line).not.toContainText("](https://");
+  expect(await sourceValue(page)).toBe(markdown);
+});
+
+test("wrapped list items hang under their text, nested or not, with or without the cursor on them", async ({ page, browserName }) => {
+  const markdown = "Lists that wrap.\n\n- A first bullet that is long enough to wrap onto at least one more row in the editor at this width.\n  - A nested bullet that is also long enough to wrap onto at least one more row in the editor at this width.\n";
+  await seedEntry(page, browserName === "webkit" ? "2098-01-26" : "2098-01-25", markdown);
+  // The left edge of every row of a line's text, leaving out its gutter.
+  const rowLefts = (startsWith: string) => page.locator(".cm-line").evaluateAll((lines, text) => {
+    const line = lines.find((candidate) => candidate.textContent?.replace(/^[-•\s]+/, "").startsWith(text))!;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const lefts = new Set<number>();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest(".cm-live-list-gutter")) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) lefts.add(Math.round(rect.left));
+    }
+    return [...lefts];
+  }, startsWith);
+
+  for (const item of ["A first bullet", "A nested bullet"]) expect(await rowLefts(item)).toHaveLength(1);
+  const [outer] = await rowLefts("A first bullet");
+  const [nested] = await rowLefts("A nested bullet");
+  expect(nested).toBeGreaterThan(outer);
+
+  await clickInEditor(page, () => pointAtTextOffset(page, "•A nested", 8));
+  await expect(page.locator(".cm-line").filter({ hasText: "- A nested" })).toHaveCount(1);
+  expect(await rowLefts("A nested bullet")).toEqual([nested]);
+});
+
+test("Ctrl/Cmd+B, I and K toggle formatting and typing * wraps a selection", async ({ page, browserName }) => {
+  const modifier = browserName === "webkit" ? "Meta" : "Control";
+  const day = browserName === "webkit" ? "2098-01-24" : "2098-01-23";
+  const markdown = "Writing about one two three today\n";
+  // Reading the Markdown switches views, which moves the cursor, so each case
+  // starts from a fresh copy of the Entry.
+  async function after(keys: () => Promise<void>) {
+    await seedEntry(page, day, markdown);
+    await clickInEditor(page, () => pointAtTextOffset(page, "Writing about", "Writing about one t".length));
+    await keys();
+    return sourceValue(page);
+  }
+  const selectThree = async () => {
+    for (let step = 0; step < "wo three".length; step += 1) await page.keyboard.press("ArrowRight");
+    for (let step = 0; step < "one two three".length; step += 1) await page.keyboard.press("Shift+ArrowLeft");
+  };
+
+  expect(await after(() => page.keyboard.press(`${modifier}+B`))).toBe("Writing about one t****wo three today\n");
+  expect(await after(async () => { await page.keyboard.press(`${modifier}+B`); await page.keyboard.press(`${modifier}+B`); })).toBe(markdown);
+  expect(await after(async () => { await selectThree(); await page.keyboard.type("**"); })).toBe("Writing about **one two three** today\n");
+  expect(await after(async () => { await selectThree(); await page.keyboard.type("**"); await page.keyboard.press(`${modifier}+B`); })).toBe(markdown);
+  expect(await after(async () => { await selectThree(); await page.keyboard.press(`${modifier}+I`); })).toBe("Writing about *one two three* today\n");
+  expect(await after(async () => {
+    await selectThree();
+    await page.keyboard.press(`${modifier}+K`);
+    await page.keyboard.type("https://example.com");
+  })).toBe("Writing about [one two three](https://example.com) today\n");
+});
+
 test("continues Markdown lists without rewriting lowercase input", async ({ page, browserName }) => {
   await seedEntry(page, browserName === "webkit" ? "2098-01-16" : "2098-01-15", "* Test");
   // The entry opens with the cursor on the empty line after the list, where the
@@ -169,6 +248,12 @@ test("keeps vertical movement and image reflow on the intended document lines", 
   expect(markdown.split("\n")[1]).toBe("");
 
   await seedEntry(page, browserName === "webkit" ? "2098-01-08" : "2098-01-07", imageDocument);
+  await clickInEditor(page, () => pointAtTextOffset(page, "After the image", 6));
+  // Editing the image's own line keeps the picture under its Markdown.
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator(".cm-line").filter({ hasText: "![Paralog icon]" })).toHaveCount(1);
+  await expect(page.locator(".cm-live-image-under-source img")).toBeVisible();
   await clickInEditor(page, () => pointAtTextOffset(page, "After the image", 6));
   await page.keyboard.type("X");
   markdown = await sourceValue(page);
