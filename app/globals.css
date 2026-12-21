@@ -407,7 +407,6 @@ button.heatmap-cell:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .live-editor-host .cm-content { min-height: var(--editor-min-height); padding: 27px 5px 60px; caret-color: var(--accent); }
 .live-editor-host .cm-line { padding: 0 7px; }
 .live-editor-host .cm-line span:not([class*="cm-live-"]) { color: inherit !important; }
-.live-editor-host .cm-gutters { display: none; }
 .live-editor-host .cm-activeLine { background: color-mix(in srgb, var(--accent-soft) 35%, transparent); border-radius: 4px; }
 .live-editor-host .cm-selectionBackground, .live-editor-host .cm-content ::selection { background: color-mix(in srgb, var(--button) 30%, transparent) !important; }
 .live-editor-host .cm-cursor { border-left-color: var(--accent); }
