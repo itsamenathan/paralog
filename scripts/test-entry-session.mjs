@@ -555,3 +555,50 @@ test("the calendar is told the own-word count of a Day when it is saved", async 
   await clock.advance(850);
   assert.deepEqual(dayWords, [[DAY, 3]]);
 });
+
+test("a late change reaches the Day it was made for, not the one now open", async () => {
+  const server = fakeServer();
+  server.writeElsewhere(DAY, "Monday");
+  server.writeElsewhere(OTHER_DAY, "Tuesday");
+  const { session, clock, state } = await opened({ server });
+  await session.open(OTHER_DAY);
+  assert.equal(session.amend(DAY, (content) => `${content}[note](attachments/note.txt)\n`), true);
+  await clock.advance(10_000);
+  assert.equal(server.files.get(DAY), "Monday\n[note](attachments/note.txt)\n");
+  assert.equal(server.files.get(OTHER_DAY), "Tuesday\n");
+  assert.equal(state().entry.content, "Tuesday\n");
+  assert.equal(state().saveState, "saved");
+});
+
+test("a late change keeps writing that was sent when its Day was left", async () => {
+  const { session, server, clock } = await opened();
+  session.edit("Typed on Monday");
+  void session.open(OTHER_DAY);
+  session.amend(DAY, (content) => `location\n${content}`);
+  await clock.advance(10_000);
+  assert.equal(server.files.get(DAY), "location\nTyped on Monday\n");
+  assert.equal(server.files.has(OTHER_DAY), false);
+});
+
+test("a late change never overwrites writing made elsewhere", async () => {
+  const server = fakeServer();
+  server.writeElsewhere(DAY, "Monday");
+  const { session, clock, state } = await opened({ server });
+  await session.open(OTHER_DAY);
+  server.writeElsewhere(DAY, "Monday from the phone");
+  session.amend(DAY, (content) => `${content}late\n`);
+  await clock.advance(10_000);
+  assert.equal(server.files.get(DAY), "Monday from the phone\n");
+  await session.open(DAY);
+  assert.equal(state().conflict.content, "Monday from the phone\n");
+  assert.equal(state().entry.content, "Monday\nlate\n");
+});
+
+test("a change for the open Day is an ordinary edit, and one for an unknown Day is refused", async () => {
+  const { session, server, clock, state } = await opened();
+  assert.equal(session.amend(DAY, () => "Here"), true);
+  assert.equal(state().saveState, "unsaved");
+  assert.equal(session.amend("2026-01-01", () => "Nowhere"), false);
+  await clock.advance(10_000);
+  assert.deepEqual([...server.files], [[DAY, "Here\n"]]);
+});
