@@ -1,5 +1,5 @@
 // Builds Paralog the way the Docker image does and drives the production server
-// against a data directory shaped like a real journal. The e2e suite runs a dev
+// against a data directory shaped like a real journal. The e2e suite runs a
 // server with tidy fixtures, which is how two regressions reached deployments:
 // pages prerendered at build time, and macOS metadata files read as entries.
 // It also covers Import: dated files placed in the data directory by hand are

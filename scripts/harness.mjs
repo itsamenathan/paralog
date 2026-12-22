@@ -33,7 +33,7 @@ const PASSWORD = "paralog";
 const AUTH_SECRET = "paralog-harness-secret-not-for-production";
 
 // A stable port per worktree, so several can run side by side. Not 3000/3001:
-// the dev-server e2e suite and `vp run test:start` use those.
+// the Playwright config and `vp run test:start` default to those.
 function harnessPort(dir = root) {
   const hash = createHash("sha256").update(dir).digest().readUInt32BE(0);
   return 4200 + (hash % 700);

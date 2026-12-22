@@ -1,22 +1,44 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Override when port 3000 is taken, e.g. by a dev server serving the real journal.
+// `vp run test:e2e` (scripts/test-browsers.mjs) builds the app, then runs this
+// config several times side by side, each with its own ports and directories.
 const port = Number.parseInt(process.env.PARALOG_E2E_PORT || "3000", 10);
 const baseURL = `http://127.0.0.1:${port}`;
+const dataDir = process.env.PARALOG_E2E_DATA_DIR || ".test-data/e2e";
 
-// The service worker is only registered by a production build, so its spec runs
-// against a second server serving the build, on the next port up, with its own
-// data directory. Every other spec stays on the dev server with workers blocked.
+// Tests run against the build, which loads several times faster than the dev
+// server. The service worker's spec has a server and data directory of its own;
+// every other spec blocks workers.
 const workerPort = Number.parseInt(process.env.PARALOG_E2E_SW_PORT || String(port + 1), 10);
 const workerBaseURL = `http://127.0.0.1:${workerPort}`;
 const workerSpec = "**/service-worker.spec.ts";
 
+// What only the dev server can get wrong. It runs by itself, so the groups do
+// not each start a dev server they have no use for.
+const devServerSpec = "**/dev-server-files.spec.ts";
+const onDevServer = process.env.PARALOG_E2E_DEV_SERVER === "1";
+
+const testServer = (command: string, serverPort: number, directory: string) => ({
+  command: `node scripts/test-server.mjs ${command}`,
+  url: `http://127.0.0.1:${serverPort}`,
+  timeout: 120_000,
+  reuseExistingServer: false,
+  env: {
+    PARALOG_TEST_PORT: String(serverPort),
+    PARALOG_TEST_RESET: "1",
+    PARALOG_TEST_DATA_DIR: directory,
+    PARALOG_TEST_PASSWORD: "paralog",
+    PARALOG_TEST_AUTH_SECRET: "paralog-e2e-secret-not-for-production",
+  },
+});
+
 export default defineConfig({
   testDir: "./tests/e2e",
-  fullyParallel: false,
+  outputDir: process.env.PARALOG_E2E_OUTPUT_DIR || "test-results",
+  // Lets a file's tests be split between groups; one worker still runs a group's tests one at a time.
+  fullyParallel: true,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "line",
+  reporter: "line",
   use: {
     baseURL,
     serviceWorkers: "block",
@@ -24,36 +46,15 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
-  projects: [
-    { name: "chromium", testIgnore: workerSpec, use: { ...devices["Desktop Chrome"] } },
-    { name: "webkit", testIgnore: workerSpec, use: { ...devices["Desktop Safari"] } },
+  projects: onDevServer ? [
+    { name: "dev-server", testMatch: devServerSpec },
+  ] : [
+    { name: "chromium", testIgnore: [workerSpec, devServerSpec], use: { ...devices["Desktop Chrome"] } },
+    { name: "webkit", testIgnore: [workerSpec, devServerSpec], use: { ...devices["Desktop Safari"] } },
     { name: "chromium-service-worker", testMatch: workerSpec, use: { ...devices["Desktop Chrome"], baseURL: workerBaseURL, serviceWorkers: "allow" } },
     { name: "webkit-service-worker", testMatch: workerSpec, use: { ...devices["Desktop Safari"], baseURL: workerBaseURL, serviceWorkers: "allow" } },
   ],
-  webServer: [{
-    command: "node scripts/test-server.mjs serve",
-    url: baseURL,
-    timeout: 120_000,
-    reuseExistingServer: false,
-    env: {
-      PARALOG_TEST_PORT: String(port),
-      PARALOG_TEST_RESET: "1",
-      PARALOG_TEST_DATA_DIR: ".test-data/e2e",
-      PARALOG_TEST_PASSWORD: "paralog",
-      PARALOG_TEST_AUTH_SECRET: "paralog-e2e-secret-not-for-production",
-    },
-  },
-  {
-    command: "node scripts/test-server.mjs serve-production",
-    url: workerBaseURL,
-    timeout: 120_000,
-    reuseExistingServer: false,
-    env: {
-      PARALOG_TEST_PORT: String(workerPort),
-      PARALOG_TEST_RESET: "1",
-      PARALOG_TEST_DATA_DIR: ".test-data/e2e-service-worker",
-      PARALOG_TEST_PASSWORD: "paralog",
-      PARALOG_TEST_AUTH_SECRET: "paralog-e2e-secret-not-for-production",
-    },
-  }],
+  webServer: onDevServer
+    ? [testServer("serve", port, dataDir)]
+    : [testServer("serve-production", port, dataDir), testServer("serve-production", workerPort, `${dataDir}-service-worker`)],
 });

@@ -10,7 +10,7 @@
     "harness": "node scripts/harness.mjs",
     "import": "node scripts/run-typescript.mjs scripts/import-entries.ts",
     "browser": "agent-browser",
-    "test:e2e": "playwright test",
+    "test:e2e": "node scripts/test-browsers.mjs",
     "test:production": "node scripts/test-production.mjs",
     "test:start": "node scripts/test-server.mjs start",
     "test:status": "node scripts/test-server.mjs status",
