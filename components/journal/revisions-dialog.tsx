@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlay } from "@/components/use-overlay";
 import type { RevisionSummary } from "./types";
 
 export function RevisionsDialog({
@@ -13,6 +14,7 @@ export function RevisionsDialog({
   onClose: () => void;
   onRestore: (id: number) => void;
 }) {
+  useOverlay(true, onClose, { modal: true });
   return <div className="modal-backdrop" role="presentation" onClick={onClose}>
     <section className="revisions-panel" role="dialog" aria-modal="true" aria-labelledby="revisions-title" onClick={(event) => event.stopPropagation()}>
       <div className="settings-title"><div><p className="eyebrow">ENTRY</p><h2 id="revisions-title">Revisions</h2></div><button type="button" onClick={onClose} aria-label="Close revisions">×</button></div>

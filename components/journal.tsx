@@ -29,7 +29,6 @@ import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
-import { immichImageUrl } from "./widgets/day-photos-widget";
 import { ContextGroup, useCollapsedContextGroups } from "./widgets/context-group";
 import type { WidgetPlacement } from "./widgets/types";
 import { CONTEXT_RENDERERS, NAVIGATION_RENDERERS, type ContextRenderContext, type NavigationRenderContext } from "./journal/widget-renderers";
@@ -47,6 +46,7 @@ import { useSettings } from "./journal/use-settings";
 import { useTheme } from "./journal/use-theme";
 import type { SaveState } from "@/lib/entry-session/types";
 import { BuildVersion } from "./journal/build-version";
+import { useOverlay } from "./use-overlay";
 import { AttachmentPicker } from "./attachments/attachment-picker";
 import type { AttachmentSummary } from "@/lib/attachment-types";
 import type { LiveMarkdownEditorHandle } from "./live-markdown-editor";
@@ -123,10 +123,7 @@ export default function Journal() {
   const contextGroups = useCollapsedContextGroups();
   const onThisDay = useOnThisDayPhotos(selected, dataNeeds.onThisDayPhotos);
   const onThisDayPhotos = useMemo(() => onThisDay.years.flatMap((year) => year.photos), [onThisDay.years]);
-  const [openPhoto, setOpenPhoto] = useState<DayPhoto | null>(null);
-  const [lightboxSource, setLightboxSource] = useState<"day" | "onThisDay">("day");
-  const lightboxPhotos = lightboxSource === "onThisDay" ? onThisDayPhotos : photos;
-  const [loadedPhotoId, setLoadedPhotoId] = useState<string | null>(null);
+  const [openPhoto, setOpenPhoto] = useState<{ photo: DayPhoto; photos: DayPhoto[] } | null>(null);
   const [showOutline, setShowOutline] = useState(false);
   const [showRevisions, setShowRevisions] = useState(false);
   const [showStats, setShowStats] = useState(false);
@@ -163,14 +160,6 @@ export default function Journal() {
     setShowTools(false);
     setShowOutline(false);
   }
-
-  const moveOpenPhoto = useCallback((offset: number) => {
-    setOpenPhoto((current) => {
-      if (!current || lightboxPhotos.length < 2) return current;
-      const index = lightboxPhotos.findIndex((photo) => photo.id === current.id);
-      return lightboxPhotos[(Math.max(index, 0) + offset + lightboxPhotos.length) % lightboxPhotos.length];
-    });
-  }, [lightboxPhotos]);
 
   const loadCalendar = useCallback(async (date: Date) => {
     const key = monthKey(date);
@@ -251,52 +240,18 @@ export default function Journal() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!showCalendar && !showSettings && !showRevisions && !openPhoto) return;
-    const previousOverflow = document.body.style.overflow;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setShowCalendar(false);
-        setShowSettings(false);
-        setShowRevisions(false);
-        setOpenPhoto(null);
-      } else if (openPhoto && event.key === "ArrowLeft") {
-        event.preventDefault();
-        moveOpenPhoto(-1);
-      } else if (openPhoto && event.key === "ArrowRight") {
-        event.preventDefault();
-        moveOpenPhoto(1);
-      }
-    };
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [moveOpenPhoto, openPhoto, showCalendar, showRevisions, showSettings]);
-
-  useEffect(() => {
-    if (!focusMode) return;
-    const leaveFocus = (event: KeyboardEvent) => { if (event.key === "Escape") setFocusMode(false); };
-    window.addEventListener("keydown", leaveFocus);
-    return () => window.removeEventListener("keydown", leaveFocus);
-  }, [focusMode]);
+  // Dialogs that are components of their own do this themselves.
+  useOverlay(focusMode, () => setFocusMode(false));
+  useOverlay(showCalendar, () => setShowCalendar(false), { modal: true });
+  useOverlay(showTools, () => setShowTools(false));
 
   useEffect(() => {
     if (!showTools) return;
     const closeTools = (event: PointerEvent) => {
       if (!toolsMenuRef.current?.contains(event.target as Node)) setShowTools(false);
     };
-    const closeToolsWithKeyboard = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowTools(false);
-    };
     window.addEventListener("pointerdown", closeTools);
-    window.addEventListener("keydown", closeToolsWithKeyboard);
-    return () => {
-      window.removeEventListener("pointerdown", closeTools);
-      window.removeEventListener("keydown", closeToolsWithKeyboard);
-    };
+    return () => window.removeEventListener("pointerdown", closeTools);
   }, [showTools]);
 
   useEffect(() => {
@@ -362,25 +317,6 @@ export default function Journal() {
   }, [selected]);
 
   useEffect(() => { setOpenPhoto(null); }, [selected]);
-
-  useEffect(() => {
-    setLoadedPhotoId(null);
-    if (!openPhoto || lightboxPhotos.length < 2) return;
-    const timer = window.setTimeout(() => {
-      const current = lightboxPhotos.findIndex((photo) => photo.id === openPhoto.id);
-      if (current < 0) return;
-      const adjacent = new Set([
-        lightboxPhotos[(current - 1 + lightboxPhotos.length) % lightboxPhotos.length]?.id,
-        lightboxPhotos[(current + 1) % lightboxPhotos.length]?.id,
-      ]);
-      adjacent.delete(openPhoto.id);
-      for (const id of adjacent) {
-        const image = new Image();
-        image.src = immichImageUrl(id, "preview");
-      }
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [openPhoto, lightboxPhotos]);
 
   // Also after Pending Entries have been sent; moving between months sends nothing.
   useEffect(() => { loadCalendar(month); }, [loadCalendar, month, editing.syncRevision]);
@@ -520,7 +456,7 @@ export default function Journal() {
       onToggleMemories: () => setShowAllMemories((current) => !current),
       randomMemory,
       onChoose: choose,
-      onOpenPhoto: (source, photo) => { setLightboxSource(source); setOpenPhoto(photo); },
+      onOpenPhoto: (source, photo) => setOpenPhoto({ photo, photos: source === "onThisDay" ? onThisDayPhotos : photos }),
     };
     return CONTEXT_GROUP_IDS.map((group) => <ContextGroup
       key={group}
@@ -714,15 +650,7 @@ export default function Journal() {
 
       <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={(markdown) => appendAttachments(selected, markdown)} onBeforeNavigate={flushBeforeNavigating} />
 
-      {openPhoto && <PhotoLightbox
-        photo={openPhoto}
-        photos={lightboxPhotos}
-        selected={selected}
-        loadedPhotoId={loadedPhotoId}
-        onLoaded={setLoadedPhotoId}
-        onClose={() => setOpenPhoto(null)}
-        onMove={moveOpenPhoto}
-      />}
+      {openPhoto && <PhotoLightbox initial={openPhoto.photo} photos={openPhoto.photos} selected={selected} onClose={() => setOpenPhoto(null)} />}
     </main>
   );
 }

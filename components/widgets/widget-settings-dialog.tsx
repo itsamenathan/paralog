@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useOverlay } from "@/components/use-overlay";
 import {
   MAX_IMMICH_PHOTO_LIMIT,
   MIN_IMMICH_PHOTO_LIMIT,
@@ -25,16 +26,12 @@ export function ImmichSettingsDialog({
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  useOverlay(true, onClose, { modal: true });
 
   useEffect(() => {
     closeRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
       if (event.key !== "Tab" || !panelRef.current) return;
       const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -53,7 +50,7 @@ export function ImmichSettingsDialog({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, []);
 
   return createPortal(
     <div className="widget-settings-backdrop" role="presentation" onClick={(event) => {
