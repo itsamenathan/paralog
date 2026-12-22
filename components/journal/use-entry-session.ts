@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createEntrySession, type WatchChanges } from "@/lib/entry-session/entry-session";
+import { iso } from "@/lib/iso-date";
 import { CLEAR_PRIVATE_MESSAGE, RUNTIME_CACHE_PREFIX } from "@/lib/offline-contract";
 
 // The service worker keeps offline copies of entries and attachments. The page
@@ -38,8 +39,7 @@ const watchChanges: WatchChanges = ({ connected, changed }) => {
 
 // Wires the Entry editing session to the browser: device storage, fetch,
 // connectivity and page lifecycle events. All rules live in the session.
-export function useEntrySession({ today, autoSave, onDayWords, onJournalChange }: {
-  today: string;
+export function useEntrySession({ autoSave, onDayWords, onJournalChange }: {
   autoSave: boolean | undefined;
   onDayWords: (date: string, words: number) => void;
   onJournalChange: () => void;
@@ -49,7 +49,7 @@ export function useEntrySession({ today, autoSave, onDayWords, onJournalChange }
   const onJournalChangeRef = useRef(onJournalChange);
   onJournalChangeRef.current = onJournalChange;
   const [session] = useState(() => createEntrySession({
-    date: today,
+    date: iso(new Date()),
     // Resolved on use: a browser that blocks storage throws on touching it.
     storage: {
       get length() { return localStorage.length; },

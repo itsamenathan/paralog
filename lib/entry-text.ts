@@ -2,7 +2,7 @@
 // the one definition. Search, the Tag/Person index, attachment references, the
 // Entry outline, the remark plugin and editor autocomplete all read it. The
 // Live Preview parser decides its own syntax and is not part of this.
-import { markdownBody } from "./front-matter.ts";
+import { markdownBody, propertyBlock } from "./front-matter.ts";
 
 export type Mention = {
   kind: "tag" | "person";
@@ -86,8 +86,11 @@ export function mentionableText(content: string) {
 export function entryOutline(content: string) {
   const lines = content.split("\n");
   const fenced = fencedCodeLines(lines);
+  // A `# comment` among the Entry properties is not a heading.
+  const properties = propertyBlock(content);
+  const bodyLine = properties ? properties.lines.length + 2 : 0;
   return lines.flatMap((line, index) => {
-    if (fenced[index]) return [];
+    if (index < bodyLine || fenced[index]) return [];
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*$/);
     return heading ? [{ line: index + 1, level: heading[1].length, text: heading[2] }] : [];
   });

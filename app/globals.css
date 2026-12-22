@@ -588,7 +588,7 @@ button.heatmap-cell:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .notification-message { color: var(--accent); }
 .notification-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .notification-device-actions button, .add-reminder, .reminder-remove { min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 10px; font-weight: 700; }
-.notification-device-actions .notification-enable { border-color: var(--button); background: var(--button); color: var(--button-ink); }
+.notification-device-actions .notification-enable { border-color: var(--button); background: var(--button); color: var(--paper); }
 .notification-device-actions button:disabled, .add-reminder:disabled { opacity: .5; cursor: not-allowed; }
 .reminder-list { display: grid; gap: 11px; }
 .reminder-card { display: grid; gap: 13px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -602,7 +602,7 @@ button.heatmap-cell:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .settings .weekday-picker label { display: block; }
 .weekday-picker input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .weekday-picker span { min-height: 31px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--paper); font-size: 9px; cursor: pointer; }
-.weekday-picker input:checked + span { border-color: var(--button); color: var(--button-ink); background: var(--button); }
+.weekday-picker input:checked + span { border-color: var(--button); color: var(--paper); background: var(--button); }
 .weekday-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings textarea.reminder-message-input { min-height: 76px; }
 .add-reminder { justify-self: start; }
@@ -716,7 +716,7 @@ button.heatmap-cell:hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .attachment-scope { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .attachment-scope button { min-height: 32px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 9px; }
 .attachment-scope button.active { background: var(--surface-raised); color: var(--ink); box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 10%, transparent); }
-.attachment-upload-button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 13px; border-radius: 8px; background: var(--button); color: var(--button-ink); font-size: 10px; font-weight: 750; cursor: pointer; }
+.attachment-upload-button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 13px; border-radius: 8px; background: var(--button); color: var(--paper); font-size: 10px; font-weight: 750; cursor: pointer; }
 .attachment-upload-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .attachment-upload-button.disabled { opacity: .5; cursor: default; }
 .attachment-picker-grid { min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); align-content: start; gap: 9px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 2px; }

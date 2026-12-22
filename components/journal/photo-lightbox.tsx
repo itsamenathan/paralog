@@ -1,8 +1,7 @@
-import { DATE_PATTERN } from "@/lib/iso-date";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOverlay } from "@/components/use-overlay";
 import type { DayPhoto } from "@/lib/day-activity-types";
-import { displayDate, fromIso } from "@/components/widgets/date-utils";
+import { DATE_PATTERN, displayDate, fromIso } from "@/lib/iso-date";
 import { immichImageUrl } from "@/components/widgets/day-photos-widget";
 import { photoLocationLabel } from "@/lib/photo-location";
 import { daySearch, immichSearchHref, photoLocationSearch } from "@/lib/immich-search";

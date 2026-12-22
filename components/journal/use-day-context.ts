@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DayActivity, DayPhoto } from "@/lib/day-activity-types";
-import { fromIso } from "@/components/widgets/date-utils";
+import { fromIso } from "@/lib/iso-date";
 
 // The Activity of the Providers asked for, which are those with a visible Widget.
 export function useDayContext(selected: string, providers: readonly string[]) {

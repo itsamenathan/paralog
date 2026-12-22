@@ -34,7 +34,7 @@ import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken } from "
 import { newPending, oidcFingerprint, oidcSetupFromEnv, openPending, redirectUri, safeReturnTo, sealPending, secureCookies } from "../../lib/oidc.ts";
 import { indexedJournalReferences } from "../../lib/entry-journal-references.ts";
 import { createOverlayStack } from "../../lib/overlay-stack.ts";
-import { displayDate } from "../../components/widgets/date-utils.ts";
+import { displayDate } from "../../lib/iso-date.ts";
 
 test("attachment paths accept supported URLs and reject unsafe destinations", () => {
   assert.equal(attachmentPathFromUrl("/api/files?path=attachments%2F2026%2F07%2Fphoto.png"), "attachments/2026/07/photo.png");
@@ -162,6 +162,10 @@ test("search for a Mention and the Tag index return the same Entries", () => {
 test("search still matches plain text elsewhere in an Entry", () => {
   const documents = [{ date: "2026-07-01", content: "Notes on `foo` and a foo bar line." }];
   assert.deepEqual(searchJournalDocuments(documents, "foo bar")[0].matches, ["text"]);
+});
+
+test("a comment among the Entry properties is not a heading in the Outline", () => {
+  assert.deepEqual(entryOutline("---\n# written on the phone\nmood: calm\n---\n# Morning\n"), [{ line: 5, level: 1, text: "Morning" }]);
 });
 
 test("attachment references and the Entry outline follow the same fence rule", () => {

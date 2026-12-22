@@ -34,8 +34,6 @@ export type EntrySessionState = {
   online: boolean;
   // The session ended while the journal was open; writing stays on the device.
   signedOut: boolean;
-  // Counts completed sends of Pending Entries, so the calendar can refresh.
-  syncRevision: number;
 };
 
 export type Clock = {
@@ -117,7 +115,6 @@ export function createEntrySession(options: EntrySessionOptions) {
     loading: true,
     online: true,
     signedOut: false,
-    syncRevision: 0,
   };
   const listeners = new Set<() => void>();
   // `undefined` until the settings have loaded.
@@ -421,13 +418,14 @@ export function createEntrySession(options: EntrySessionOptions) {
   // Sends every Pending Entry. Only reconnecting, starting up, signing out or an
   // explicit call do this; nothing about which month the calendar shows does.
   async function syncPending() {
+    let sent = false;
     for (const date of cache.pendingDates()) {
       const cached = cache.read(date);
       // Only the Owner can settle a Conflict; sending would just be refused again.
       if (!cached?.pending || (date === state.date && state.conflict)) continue;
-      await persist(date, cached.content, cached);
+      if (await persist(date, cached.content, cached)) sent = true;
     }
-    patch({ syncRevision: state.syncRevision + 1 });
+    if (sent) options.onJournalChange?.();
   }
 
   // Sends the open Entry's unsaved writing before leaving it. With a Conflict

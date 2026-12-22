@@ -13,3 +13,27 @@ export function shiftDate(date: string, days: number) {
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
 }
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+// The Day a moment falls on in this device's timezone.
+export const iso = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+// The start of a Day in this device's timezone.
+export const fromIso = (value: string) => {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
+
+// Months are written YYYY-MM.
+export const monthOf = (date: string) => date.slice(0, 7);
+export const shiftMonth = (month: string, months: number) => {
+  const first = fromIso(`${month}-01`);
+  return monthOf(iso(new Date(first.getFullYear(), first.getMonth() + months, 1)));
+};
+
+export const displayDate = (value: string) =>
+  new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(fromIso(value));
+
+export const displayMonth = (month: string) =>
+  new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(fromIso(`${month}-01`));

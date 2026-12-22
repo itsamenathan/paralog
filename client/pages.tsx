@@ -1,4 +1,4 @@
-import { displayDate } from "@/components/widgets/date-utils";
+import { displayDate } from "@/lib/iso-date";
 import type { ListedEntry } from "@/lib/page-data";
 
 // The Entries carrying one tag, or mentioning one person.

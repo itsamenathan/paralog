@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { changedSettings } from "@/lib/changed-settings";
+import { OFFLINE_RESPONSE_HEADER } from "@/lib/offline-contract";
 import type { Settings } from "@/lib/settings-types";
 
+const RETRY_MS = 15_000;
 const OFFLINE = "You’re offline. Settings can be saved once you reconnect.";
 
 // The settings in force, and the draft the settings dialog edits. The draft
@@ -32,7 +34,27 @@ export function useSettings() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/settings").then((response) => response.ok ? response.json() : null).then(setSettings).catch(() => undefined);
+    let stopped = false;
+    let retry = 0;
+    // Until an answer from the server itself: the first may fail, or be the
+    // offline copy of an earlier visit.
+    let current = false;
+    const load = async () => {
+      window.clearTimeout(retry);
+      try {
+        const response = await fetch("/api/settings");
+        if (stopped || current) return;
+        if (response.ok) {
+          current = !response.headers.has(OFFLINE_RESPONSE_HEADER);
+          const loaded = await response.json() as Settings;
+          if (!stopped) setSettings({ ...loaded, ...waiting.current });
+        }
+      } catch { /* Tried again below. */ }
+      if (!stopped && !current) retry = window.setTimeout(load, RETRY_MS);
+    };
+    void load();
+    window.addEventListener("online", load);
+    return () => { stopped = true; window.clearTimeout(retry); window.removeEventListener("online", load); };
   }, []);
 
   useEffect(() => {

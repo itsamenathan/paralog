@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { JournalSearchResult, SearchMatchKind } from "@/lib/journal-insight-types";
-import { displayDate } from "./date-utils";
+import { displayDate } from "@/lib/iso-date";
 
 const matchLabels: Record<SearchMatchKind, string> = { date: "Date", tag: "Tag", person: "Person", text: "Text" };
 

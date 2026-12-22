@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { displayDate, iso, monthKey } from "./date-utils";
+import { displayDate, displayMonth, fromIso, shiftMonth } from "@/lib/iso-date";
 
 export function WordCalendarWidget({
   month,
@@ -8,21 +8,20 @@ export function WordCalendarWidget({
   onMonthChange,
   onSelect,
 }: {
-  month: Date;
+  month: string;
   selected: string;
   dayWords: Record<string, number>;
-  onMonthChange: (date: Date) => void;
+  onMonthChange: (month: string) => void;
   onSelect: (date: string) => void;
 }) {
   const cells = useMemo(() => {
-    const first = new Date(month.getFullYear(), month.getMonth(), 1);
-    const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-    return Array.from({ length: first.getDay() + count }, (_, index) =>
-      index < first.getDay() ? null : new Date(month.getFullYear(), month.getMonth(), index - first.getDay() + 1),
-    );
+    const first = fromIso(`${month}-01`);
+    const blanks = first.getDay();
+    const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    return Array.from({ length: blanks + count }, (_, index) => index < blanks ? null : index - blanks + 1);
   }, [month]);
   const { levels, maximum } = useMemo(() => {
-    const prefix = `${monthKey(month)}-`;
+    const prefix = `${month}-`;
     const values = [...new Set(Object.entries(dayWords)
       .filter(([date, words]) => date.startsWith(prefix) && words > 0)
       .map(([, words]) => words))]
@@ -34,20 +33,20 @@ export function WordCalendarWidget({
     return { levels: scale, maximum: values.at(-1) || 0 };
   }, [dayWords, month]);
 
-  const label = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(month);
+  const label = displayMonth(month);
   return <section className="word-heatmap widget widget-calendar" aria-label={`${label} journal word count heatmap`}>
     <div className="month-nav">
-      <button type="button" aria-label="Previous month" onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><span aria-hidden="true">←</span></button>
+      <button type="button" aria-label="Previous month" onClick={() => onMonthChange(shiftMonth(month, -1))}><span aria-hidden="true">←</span></button>
       <strong>{label}</strong>
-      <button type="button" aria-label="Next month" onClick={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><span aria-hidden="true">→</span></button>
+      <button type="button" aria-label="Next month" onClick={() => onMonthChange(shiftMonth(month, 1))}><span aria-hidden="true">→</span></button>
     </div>
     <div className="heatmap-weekdays" aria-hidden="true">
       {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
     </div>
     <div className="heatmap-grid">
-      {cells.map((date, index) => {
-        if (!date) return <span className="heatmap-cell outside" key={`empty-${index}`} />;
-        const value = iso(date);
+      {cells.map((dayOfMonth, index) => {
+        if (!dayOfMonth) return <span className="heatmap-cell outside" key={`empty-${index}`} />;
+        const value = `${month}-${String(dayOfMonth).padStart(2, "0")}`;
         const words = dayWords[value] ?? 0;
         const level = words > 0 ? levels.get(words) || 1 : 0;
         return <button
@@ -58,7 +57,7 @@ export function WordCalendarWidget({
           aria-current={value === selected ? "date" : undefined}
           title={`${displayDate(value)} · ${words} ${words === 1 ? "word" : "words"}`}
           onClick={() => onSelect(value)}
-        >{date.getDate()}</button>;
+        >{dayOfMonth}</button>;
       })}
     </div>
     <div className="heatmap-legend" title="Color intensity is ranked against the other entries in this month">
