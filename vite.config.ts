@@ -99,6 +99,9 @@ export default defineConfig({
     port: Number(process.env.PORT || 3000),
     strictPort: true,
     allowedHosts: [".ts.net", ...allowedHosts],
+    // Vite also hands out files from the project folder, to anyone who can reach this port. Only what the
+    // client is built from: the data directory is usually in here too, and it holds the whole journal.
+    fs: { allow: ["app", "client", "components", "lib", "styles", "node_modules"].map((folder) => path.join(root, folder)) },
     // The journal's own files change on every save.
     watch: { ignored: ["**/data/**", "**/.test-data/**", "**/dist/**", "**/test-results/**"] },
   },
