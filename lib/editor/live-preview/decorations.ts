@@ -6,6 +6,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
+import { mentionHref } from "../../entry-text.ts";
 import { propertyIconName } from "../../property-icons.ts";
 import { propertyIconConfig } from "./property-icons.ts";
 import { collectLivePreviewNodes, frontMatterEndLine, type LivePreviewNode, type PreviewRange } from "./syntax.ts";
@@ -222,11 +223,10 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationResult 
       }).range(node.from, node.to));
     } else if ((node.kind === "tag" || node.kind === "person") && inactive(node)) {
       const label = String(node.attributes?.label ?? "");
-      const collection = node.kind === "tag" ? "tags" : "people";
       decorations.push(Decoration.mark({
         tagName: "a",
         class: `cm-live-reference cm-live-${node.kind} cm-live-navigation`,
-        attributes: { href: `/${collection}/${encodeURIComponent(label.normalize("NFC").toLocaleLowerCase())}` },
+        attributes: { href: mentionHref(node.kind, label) },
       }).range(node.from, node.to));
     }
 

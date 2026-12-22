@@ -67,9 +67,7 @@ export function PropertyIconPopover({
   const panelRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => setMounted(true), []);
   useOverlay(true, onClose);
 
   const position = useCallback(() => {
@@ -99,7 +97,6 @@ export function PropertyIconPopover({
   }, [onClose]);
 
   useLayoutEffect(() => {
-    if (!mounted) return;
     position();
     const viewport = window.visualViewport;
     viewport?.addEventListener("resize", position);
@@ -112,7 +109,7 @@ export function PropertyIconPopover({
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     };
-  }, [mounted, position]);
+  }, [position]);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -125,8 +122,6 @@ export function PropertyIconPopover({
       document.removeEventListener("pointerdown", handlePointerDown, true);
     };
   }, [onClose]);
-
-  if (!mounted) return null;
 
   return createPortal(
     <div ref={panelRef} className="property-icon-popover" role="dialog" aria-label={`Icon for ${property}`}>

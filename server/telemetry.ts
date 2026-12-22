@@ -1,5 +1,6 @@
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
+import { buildInfo } from "@/lib/build-info";
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions";
 
 // Exporters are chosen by the standard OTEL_* variables (OTEL_EXPORTER_OTLP_ENDPOINT, _HEADERS,
@@ -19,7 +20,7 @@ if (!state.__paralogOtel && process.env.OTEL_SDK_DISABLED !== "true" && endpoint
   const sdk = new NodeSDK({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: process.env.OTEL_SERVICE_NAME || "paralog",
-      [ATTR_SERVICE_VERSION]: process.env.npm_package_version || "0.1.0",
+      [ATTR_SERVICE_VERSION]: buildInfo()?.shortSha ?? "development",
     }),
   });
   sdk.start();

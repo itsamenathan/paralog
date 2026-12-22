@@ -127,9 +127,9 @@ Logs go to stdout as one JSON object per line (`level`, `time`, `msg`, extra fie
 
 The SDK does not export logs by default, because a collector that already reads container output would store every line twice. Set `OTEL_LOGS_EXPORTER=otlp` to send them through the SDK as well, for example when nothing collects stdout. Output from libraries is not JSON and is not exported.
 
-## Entry metadata and location
+## Entry properties and location
 
-The **Add location** action requests the device location, looks up the nearest city, and adds or updates YAML front matter without changing the journal prose:
+The **Add location** action requests the device location, looks up the nearest city, and adds or updates Entry properties without changing the journal prose:
 
 ```yaml
 ---
