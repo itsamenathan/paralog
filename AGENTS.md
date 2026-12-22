@@ -81,6 +81,17 @@ agent-browser close
 - Prefer `snapshot` and `read` for assertions; take a screenshot when the change is genuinely visual.
 - Pass `--json` to anything you parse; human-readable output is not a stable contract.
 
+## Worktree test harness
+
+Each worktree gets its own throwaway `./data` holding a fictional journal (about three years of **Entries** with **Entry properties**, **Mentions**, a **Streak**, same-day-in-earlier-years **Entries**, a **Template**, **Entries** with **Revisions**, a Markdown showcase **Entry**, and an empty **Today**), the password `paralog`, and a server port derived from the worktree path (4200-4899), so several worktrees can run side by side. Run it with `mise run harness -- <command>`:
+
+- `setup` installs dependencies (skipped when `package-lock.json` has not changed since its last install) and seeds; `reset` reseeds (stop the server first). Reset only deletes a `data/` that holds `harness.json`, never a real journal.
+- `dev --background` (or `preview --background`) starts the server and returns once it answers; output goes to `data/dev.log` / `data/preview.log`. `preview` builds first and is the one that registers the service worker.
+- While it runs, the server is also published over https on the tailnet at `https://<machine>.<tailnet>.ts.net:<port + 10000>` (printed at start; `HARNESS_HTTPS=0` skips it; needs `sudo tailscale set --operator=$USER` once). Use it for the installed PWA and phone testing.
+- `stop` ends this worktree's server and removes its https address. `status` and `info` print the URL, password and **Import** sample.
+- `mise run import -- .test-data/sample-import --dry-run` tries the **Import** on seeded clutter (hidden files, an undated name, an impossible date, a **Day** that already has an **Entry**).
+- A feature isn't done until you can see it in this data: add what it needs to `scripts/harness-seed.ts`.
+
 ## Storage invariants
 
 - Use `PARALOG_DATA_DIR` for persistent data. It contains `journal.db`, Markdown entries, and `attachments/`.
