@@ -21,7 +21,7 @@ import { remarkJournalReferences } from "@/lib/markdown-references";
 import { entryOutline } from "@/lib/entry-text";
 import { markdownBody } from "@/lib/front-matter";
 import type { CalendarEntry } from "@/lib/calendar-entries";
-import { entryOwnWords } from "@/lib/entry-session/types";
+import { entryOwnWords, isLooseFile } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
@@ -507,8 +507,10 @@ export default function Journal() {
         </div>}
         {deviceFull && <div className="offline-banner" role="alert"><span>Storage full</span> This device has no room to keep your writing. Leave this page open until it says Saved.</div>}
         {remoteUpdate && <section className="sync-conflict" role="alert">
-          <div><strong>This entry changed somewhere else.</strong><span>Choose which changes to keep before continuing.</span></div>
-          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>Load newer revision</button></div>
+          {isLooseFile(remoteUpdate)
+            ? <div><strong>A file for this day already holds writing.</strong><span>It was never brought into the journal. Keeping yours moves its text to Revisions.</span></div>
+            : <div><strong>This entry changed somewhere else.</strong><span>Choose which changes to keep before continuing.</span></div>}
+          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>{isLooseFile(remoteUpdate) ? "Use the file" : "Load newer revision"}</button></div>
         </section>}
         <header className="entry-header">
           <div className="date-navigation">

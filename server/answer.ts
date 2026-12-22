@@ -2,7 +2,7 @@ import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentele
 import { log } from "@/lib/log";
 
 // Runs one request inside its server span, named by route rather than by path,
-// so dates and names from the journal stay out of span names. A handler that
+// so dates and names from the journal stay out of spans and logs. A handler that
 // throws is logged with its trace and answered with a plain 500.
 export async function answer(request: Request, route: string, respond: () => Response | Promise<Response>): Promise<Response> {
   const parent = propagation.extract(context.active(), Object.fromEntries(request.headers));
@@ -13,7 +13,7 @@ export async function answer(request: Request, route: string, respond: () => Res
     try {
       response = await respond();
     } catch (error) {
-      log.error(`Paralog request failed: ${request.method} ${new URL(request.url).pathname}`, error, attributes);
+      log.error(`Paralog request failed: ${request.method} ${route}`, error, attributes);
       span.recordException(error instanceof Error ? error : String(error));
       response = new Response("Internal Server Error", { status: 500 });
     }

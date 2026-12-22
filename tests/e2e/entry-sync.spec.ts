@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { authenticate, seedEntry, sourceValue } from "./editor-fixtures";
 
@@ -317,4 +319,21 @@ test("typing goes on when the device's storage is full, with a warning until it 
   await expect(page.locator(".save-control")).toHaveText("Saved");
   await expect(page.getByText("This device has no room to keep your writing.")).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test("a hand-placed file at a new Entry's place offers a choice instead of blocking the Day", async ({ page, browserName }) => {
+  const [date, name] = browserName === "webkit" ? ["2098-03-04", "2098-03-04-Tuesday.md"] : ["2098-03-03", "2098-03-03-Monday.md"];
+  const file = path.join(".test-data/e2e/2098/03-March", name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "Placed here by hand.\n");
+  await page.goto(`/?date=${date}`);
+  await clickAndFocus(page, page.locator(".cm-line").last());
+  await page.keyboard.type("Typed in Paralog.");
+  await expect(page.locator(".sync-conflict")).toContainText("A file for this day already holds writing.");
+  expect(fs.readFileSync(file, "utf8")).toBe("Placed here by hand.\n");
+  await page.getByRole("button", { name: "Use the file" }).click();
+  await expect(page.locator(".cm-line").filter({ hasText: "Placed here by hand." })).toBeVisible();
+  await expect(page.locator(".save-control")).toHaveText("Saved");
+  await expect(page.locator(".sync-conflict")).toBeHidden();
+  await expect.poll(async () => (await (await page.request.get(`/api/entries?date=${date}`)).json()).exists).toBe(true);
 });

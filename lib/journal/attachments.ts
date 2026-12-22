@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { attachmentReferences, attachments, revisions } from "@/lib/db/schema";
 import { attachmentFileUrl, attachmentReferencesInMarkdown } from "@/lib/attachment-links";
 import { attachmentRelativePath, attachmentsDir, ensureAttachmentsDir, normalizeAttachmentPath, resolveAttachmentPath, thumbnailDir } from "./attachment-paths";
-import { syncEntryContentIndex } from "./content-index";
+import { indexedContent } from "./entry-index";
 
 const MIME_TYPES: Record<string, string> = {
   avif: "image/avif", gif: "image/gif", jpeg: "image/jpeg", jpg: "image/jpeg", png: "image/png", webp: "image/webp", svg: "image/svg+xml",
@@ -93,7 +93,7 @@ export function discoverAttachments() {
 
 function referenceMap() {
   const result = new Map<string, AttachmentReference[]>();
-  for (const row of db().select().from(attachmentReferences).all()) {
+  for (const row of indexedContent().select().from(attachmentReferences).all()) {
     const values = result.get(row.attachmentPath) || [];
     values.push({ date: row.entryDate, occurrences: row.occurrences });
     result.set(row.attachmentPath, values);
@@ -110,7 +110,6 @@ export type AttachmentQuery = {
 
 export function listAttachments(query: AttachmentQuery = {}): AttachmentListResponse {
   discoverAttachments();
-  syncEntryContentIndex();
   const refs = referenceMap();
   const rows = db().select().from(attachments).all();
   const paths = new Set(rows.map((row) => row.path));
@@ -227,10 +226,9 @@ export function deleteAttachment(attachmentPath: string, acknowledgeRevisionRefe
   const normalized = normalizeAttachmentPath(attachmentPath);
   if (!normalized) throw new AttachmentDeleteError("invalid");
   discoverAttachments();
-  syncEntryContentIndex();
   const filePath = resolveAttachmentPath(normalized);
   if (!filePath || !fs.statSync(filePath).isFile()) throw new AttachmentDeleteError("not_found");
-  const currentReferences = db().select().from(attachmentReferences).where(eq(attachmentReferences.attachmentPath, normalized)).all()
+  const currentReferences = indexedContent().select().from(attachmentReferences).where(eq(attachmentReferences.attachmentPath, normalized)).all()
     .map((row) => ({ date: row.entryDate, occurrences: row.occurrences }));
   if (currentReferences.length) throw new AttachmentDeleteError("referenced", { references: currentReferences });
   const revisionDates = revisionDatesFor(normalized);

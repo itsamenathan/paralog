@@ -44,7 +44,7 @@ The glossary describes the intended language, which is not always what the code 
 
 ## How the app is put together
 
-- `server/app.ts` answers every request. API routes are the `app/**/route.ts` files, found by their folder: `app/api/revisions/[id]/route.ts` answers `/api/revisions/7`. A new route file needs no registration, but must wrap its handlers in `guard()` and be listed in `lib/offline-contract.ts`; tests check both.
+- `server/app.ts` answers every request. API routes are the `app/**/route.ts` files, found by their folder: `app/api/revisions/[id]/route.ts` answers `/api/revisions/7`. A new route file needs no registration, but must wrap its handlers in `guard()` (or, for signing in and out only, `publicRoute()`) and be listed in `lib/offline-contract.ts`. The server does not start with a handler in neither wrapper. `tests/unit/routes.test.mjs` calls the whole app in-process; add request-level tests there.
 - A page is `index.html` with its data (`lib/page-data.ts`) written into it by the server, which `client/main.tsx` renders. Keep that data in the HTML rather than in a second request: the service worker's offline copy of a page has to open on its own.
 - Sign-in code reads and sets cookies through `lib/request/cookies.ts`.
 - `server/main.ts` is the production server; `vp dev` runs the same `server/app.ts` inside Vite (see `vite.config.ts`).
@@ -108,6 +108,8 @@ Each worktree gets its own throwaway `./data` holding a fictional journal (about
 - Preserve the configurable save-format tokens in `lib/journal.ts` (`YYYY`, `YY`, `MM`, `M`, `MMMM`, `MMM`, `DD`, `D`, `dddd`, `ddd`).
 - An **Entry** is a **Day** with a row in the `entries` index; its recorded path is the file that holds it, including **Entries** saved under an earlier **Save format**. Read paths (editor, calendar, save path, insights, content index) must not scan the data directory.
 - The data directory is scanned for dated Markdown files only by **Import**, an explicit reindex, or to rebuild the index when it is empty (for example `journal.db` is missing). Do not add a scan to a read path to make hand-placed files appear. The server logs one startup line with the count of dated files that are not in the journal; it never imports them.
+- `lib/journal/entry-index.ts` is the only writer of `entries` rows, and `indexedContent()` in it the only way to read the tables indexed from **Entry** text (**Mentions**, **Entry properties**, attachment links).
+- A file already at a new **Entry**'s place that is not in the index is never overwritten or shown silently: the save is refused with the file's text and the owner chooses.
 - **Import** copies, never moves or edits, files from its source folder, skips hidden files and folders, undated names and any **Day** that already has an **Entry**, and reports every skip. It must write through `saveEntry` so imports are indexed like any save. `vp build` builds it beside the server, and the Docker image runs it as `node import.mjs`.
 - Editing an existing **Entry**'s file directly still syncs into the open **Entry** (clean entries update; unsaved edits are never overwritten).
 - Keep path traversal protections for configurable paths and file-serving routes.

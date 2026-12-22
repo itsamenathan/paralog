@@ -31,6 +31,7 @@ beforeAll(async () => {
     import("@/lib/settings"),
     import("@/lib/db/schema"),
     import("@/lib/changed-settings"),
+    import("@/lib/entry-session/entry-session"),
   ]));
 });
 
@@ -93,7 +94,8 @@ test("a save with a stale base version is refused and leaves the file alone", ()
   fs.writeFileSync(file, "Changed by another editor.\n");
 
   const refused = store.saveEntry("2026-07-11", "Mine.", first.version);
-  assert.deepEqual(refused, { saved: false, conflict: true, date: "2026-07-11" });
+  assert.equal(refused.saved, false);
+  assert.equal(refused.current.content, "Changed by another editor.\n");
   assert.equal(fs.readFileSync(file, "utf8"), "Changed by another editor.\n");
 
   // A save that would leave the file unchanged is not a Conflict, and one made on the current version is accepted.
@@ -249,6 +251,63 @@ test("reading never scans the data directory for hand-placed files", () => {
   fs.writeFileSync(entryFile("notes/2026-07-11.md"), "Placed by hand.\n");
   assert.equal(store.getEntry("2026-07-11").exists, false);
   assert.deepEqual(store.entriesForMonth("2026-07"), []);
+});
+
+// A session on the real store, joined the way app/api/entries does it.
+async function editingSession(date) {
+  const kept = new Map();
+  const session = store.createEntrySession({
+    date,
+    isOnline: () => true,
+    storage: { get length() { return kept.size; }, key: (index) => [...kept.keys()][index] ?? null, getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) },
+    fetch: async (_url, init) => {
+      if (init?.method !== "PUT") return Response.json(store.getEntry(date));
+      const { content, baseVersion } = JSON.parse(init.body);
+      const result = store.saveEntry(date, content, baseVersion);
+      return result.saved ? Response.json(result) : Response.json({ entry: { ...store.getEntry(date), ...result.current } }, { status: 409 });
+    },
+  });
+  await session.open(date);
+  return session;
+}
+
+const settled = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+
+async function typedOverHandPlacedFile() {
+  store.updateSettings({ template: "## Gratitude\n" });
+  const file = entryFile("2026/07-July/2026-07-11-Saturday.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "Placed by hand.\n");
+  const session = await editingSession("2026-07-11");
+  assert.equal(session.getState().entry.exists, false, "opening the Day does not bring the file in");
+  session.edit("Typed here.");
+  await session.save();
+  assert.equal(session.getState().conflict.content, "Placed by hand.\n");
+  assert.equal(fs.readFileSync(file, "utf8"), "Placed by hand.\n", "the file is not overwritten unseen");
+  await session.refreshRemote();
+  assert.ok(session.getState().conflict, "the choice stays open");
+  return { session, file };
+}
+
+test("keeping new writing over a hand-placed file saves it, with the file's text as a Revision", async () => {
+  const { session, file } = await typedOverHandPlacedFile();
+  session.keepMine();
+  await settled();
+  assert.equal(session.getState().saveState, "saved");
+  assert.equal(fs.readFileSync(file, "utf8"), "Typed here.\n");
+  const [revision] = store.revisionsForDate("2026-07-11");
+  assert.equal(store.revisionForDate("2026-07-11", revision.id).content, "Placed by hand.\n");
+  assert.equal(store.getEntry("2026-07-11").startingTemplate, "## Gratitude\n");
+});
+
+test("choosing a hand-placed file over new writing makes it the Day's Entry", async () => {
+  const { session } = await typedOverHandPlacedFile();
+  session.takeTheirs();
+  await settled();
+  await session.refreshRemote();
+  assert.equal(session.getState().entry.content, "Placed by hand.\n");
+  assert.equal(session.getState().saveState, "saved");
+  assert.equal(store.getEntry("2026-07-11").exists, true);
 });
 
 const deleteCode = (attachmentPath, acknowledge) => {
