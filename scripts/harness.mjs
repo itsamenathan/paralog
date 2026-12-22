@@ -247,10 +247,11 @@ async function serve(mode, { background }) {
   const exited = new Promise((resolve) => child.once("exit", resolve));
   let interrupted = false;
   if (!background) {
-    for (const signal of ["SIGINT", "SIGTERM"]) {
+    // SIGHUP is a closed terminal, which the server's own process group would not otherwise hear about.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
       process.once(signal, () => {
         interrupted = true;
-        kill(child.pid, signal);
+        kill(child.pid);
       });
     }
   }
