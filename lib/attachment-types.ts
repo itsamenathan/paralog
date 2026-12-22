@@ -33,8 +33,3 @@ export type AttachmentListResponse = {
     bytes: number;
   };
 };
-
-export function attachmentMarkdown(attachment: Pick<AttachmentSummary, "displayName" | "fileUrl" | "kind">) {
-  const label = attachment.displayName.replace(/([\\\[\]])/g, "\\$1");
-  return attachment.kind === "image" ? `![${label}](${attachment.fileUrl})` : `[${label}](${attachment.fileUrl})`;
-}

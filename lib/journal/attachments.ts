@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { AttachmentKind, AttachmentListResponse, AttachmentReference, AttachmentSummary } from "@/lib/attachment-types";
 import { db } from "@/lib/db";
 import { attachmentReferences, attachments, revisions } from "@/lib/db/schema";
-import { attachmentReferencesInMarkdown } from "@/lib/attachment-references";
+import { attachmentFileUrl, attachmentReferencesInMarkdown } from "@/lib/attachment-links";
 import { attachmentRelativePath, attachmentsDir, ensureAttachmentsDir, normalizeAttachmentPath, resolveAttachmentPath, thumbnailDir } from "./attachment-paths";
 import { syncEntryContentIndex } from "./content-index";
 
@@ -40,7 +40,7 @@ function summary(row: typeof attachments.$inferSelect, referencesForPath: Attach
     size: row.size,
     addedAt: row.addedAt,
     modifiedAt: row.modifiedAt,
-    fileUrl: `/api/files?path=${encoded}`,
+    fileUrl: attachmentFileUrl(row.path),
     thumbnailUrl: row.kind === "image" ? `/api/attachments/thumbnail?path=${encoded}` : null,
     references: referencesForPath,
     missing: false,

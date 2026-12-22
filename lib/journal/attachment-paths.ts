@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { attachmentsDir, dataDir } from "@/lib/db";
-import { normalizeAttachmentPath } from "@/lib/attachment-references";
+import { normalizeAttachmentPath } from "@/lib/attachment-links";
 
 export { attachmentsDir };
 export const thumbnailDir = () => path.join(attachmentsDir(), ".cache", "thumbnails");
@@ -11,7 +11,7 @@ export function ensureAttachmentsDir() {
   return fs.realpathSync(attachmentsDir());
 }
 
-export { normalizeAttachmentPath } from "@/lib/attachment-references";
+export { normalizeAttachmentPath } from "@/lib/attachment-links";
 
 export function resolveAttachmentPath(value: string) {
   const normalized = normalizeAttachmentPath(value);

@@ -76,8 +76,8 @@ export function mentionableText(content: string) {
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<([A-Za-z][\w:-]*)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/`[^`\n]*`/g, " ")
-    .replace(/!?\[[^\]]*\]\([^)]+\)/g, " ")
-    .replace(/!?\[[^\]]*\]\[[^\]]*\]/g, " ")
+    .replace(/!?\[(?:\\.|[^\]\\])*\]\([^)]+\)/g, " ")
+    .replace(/!?\[(?:\\.|[^\]\\])*\]\[[^\]]*\]/g, " ")
     .replace(/^\s*\[[^\]\n]+\]:\s*\S+.*$/gm, " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/https?:\/\/\S+/g, " ");

@@ -31,6 +31,7 @@ before(async () => {
     stdin: {
       contents: [
         'export * from "@/lib/db";',
+        'export * from "@/lib/attachment-links";',
         'export * from "@/lib/journal";',
         'export * from "@/lib/entry-events";',
         'export * from "@/lib/notifications/scheduler";',
@@ -260,6 +261,37 @@ test("reading never scans the data directory for hand-placed files", () => {
   fs.writeFileSync(entryFile("notes/2026-07-11.md"), "Placed by hand.\n");
   assert.equal(store.getEntry("2026-07-11").exists, false);
   assert.deepEqual(store.entriesForMonth("2026-07"), []);
+});
+
+const deleteCode = (attachmentPath, acknowledge) => {
+  try { store.deleteAttachment(attachmentPath, acknowledge); return "deleted"; } catch (error) { return error.code; }
+};
+
+test("an Attachment linked from an Entry cannot be deleted, and one in a Revision asks first", async () => {
+  for (const [index, name] of ["photo[1].png", "report (final).pdf", "plain.txt"].entries()) {
+    const date = `2026-07-0${index + 1}`;
+    const attachment = await store.saveAttachment(new File(["content"], name));
+    store.saveEntry(date, `See ${store.attachmentMarkdown(attachment)}\n`);
+    const listed = store.listAttachments().items.find((item) => item.path === attachment.path);
+    assert.deepEqual(listed.references, [{ date, occurrences: 1 }], name);
+    assert.equal(deleteCode(attachment.path), "referenced", name);
+
+    store.saveEntry(date, "Gone.\n");
+    assert.equal(deleteCode(attachment.path), "revision_warning", name);
+    assert.ok(fs.existsSync(path.join(dataDir, attachment.path)));
+    assert.equal(deleteCode(attachment.path, true), "deleted", name);
+    assert.equal(fs.existsSync(path.join(dataDir, attachment.path)), false);
+  }
+  assert.equal(deleteCode("attachments/../journal.db"), "invalid");
+  assert.equal(deleteCode("attachments/none.txt"), "not_found");
+});
+
+test("a journal indexed before links with brackets were read protects them after upgrading", async () => {
+  const attachment = await store.saveAttachment(new File(["content"], "photo[1].png"));
+  store.saveEntry("2026-07-01", `${store.attachmentMarkdown(attachment)}\n`);
+  // What the previous version left behind: scanned, with no link found.
+  store.db().$client.exec("DELETE FROM attachment_references; UPDATE entry_content_scans SET index_version = 2");
+  assert.equal(deleteCode(attachment.path), "referenced");
 });
 
 test("the store leaves the real data directory alone", () => {

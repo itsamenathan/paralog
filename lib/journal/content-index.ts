@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import { eq } from "drizzle-orm";
-import { attachmentReferencesInMarkdown } from "@/lib/attachment-references";
+import { attachmentReferencesInMarkdown } from "@/lib/attachment-links";
 import { entryNeedsContentIndex } from "@/lib/content-index-state";
 import { db } from "@/lib/db";
 import { attachmentReferences, entries, entryContentScans, entryProperties, journalReferencesTable } from "@/lib/db/schema";
 import { indexedJournalReferences } from "@/lib/entry-journal-references";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 
-// Bumped to 2 so existing installs reindex and pick up front matter properties.
-export const ENTRY_CONTENT_INDEX_VERSION = 2;
+// Raised whenever what is read from an Entry changes, so existing installs reindex.
+// 2: Entry properties. 3: Attachment links whose name has brackets or parentheses.
+export const ENTRY_CONTENT_INDEX_VERSION = 3;
 
 export function indexEntryContent(date: string, entryPath: string, content: string, stat = fs.statSync(entryPath)) {
   const attachments = attachmentReferencesInMarkdown(content);
