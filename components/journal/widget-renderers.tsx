@@ -13,18 +13,19 @@ import { SearchWidget } from "@/components/widgets/search-widget";
 import type { Memory, ReferenceSummary, WidgetPlacement } from "@/components/widgets/types";
 import { WordCalendarWidget } from "@/components/widgets/word-calendar-widget";
 import { WritingStatsWidget } from "@/components/widgets/writing-stats-widget";
-import { monthKey } from "@/components/widgets/date-utils";
 
 // What the screen hands each Widget to render. One renderer per stored Widget id:
 // the tables below are typed on the id lists, so a new id without a renderer
 // fails the type check, and the Widget layout test fails it at runtime too.
 export type NavigationRenderContext = {
-  month: Date;
+  month: string;
+  today: string;
+  changes: number;
   selected: string;
   dayWords: Record<string, number>;
   tags: ReferenceSummary[];
   people: ReferenceSummary[];
-  onMonthChange: (month: Date) => void;
+  onMonthChange: (month: string) => void;
   onSelect: (date: string) => void;
 };
 
@@ -68,7 +69,7 @@ const PROVIDER_RENDERERS = Object.fromEntries(PROVIDER_WIDGET_IDS.map((id) =>
 
 export const NAVIGATION_RENDERERS: Record<NavigationWidgetId, (context: NavigationRenderContext) => ReactNode> = {
   calendar: (c) => <WordCalendarWidget key="calendar" month={c.month} selected={c.selected} dayWords={c.dayWords} onMonthChange={c.onMonthChange} onSelect={c.onSelect} />,
-  stats: (c) => <WritingStatsWidget key="stats" month={monthKey(c.month)} />,
+  stats: (c) => <WritingStatsWidget key="stats" month={c.month} today={c.today} changes={c.changes} />,
   search: (c) => <SearchWidget key="search" onSelect={c.onSelect} />,
   tags: (c) => <ReferencesWidget key="tags" references={c.tags} kind="tag" />,
   people: (c) => <ReferencesWidget key="people" references={c.people} kind="person" />,

@@ -1,4 +1,3 @@
-import { DATE_PATTERN } from "@/lib/iso-date";
 import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code as CodeIcon,
@@ -20,12 +19,11 @@ import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
 import { entryOutline } from "@/lib/entry-text";
 import { markdownBody } from "@/lib/front-matter";
-import type { CalendarEntry } from "@/lib/calendar-entries";
 import { entryOwnWords, isLooseFile } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
-import { displayDate, fromIso, iso, monthKey } from "./widgets/date-utils";
+import { displayDate, shiftDate } from "@/lib/iso-date";
 import { ContextGroup, useCollapsedContextGroups } from "./widgets/context-group";
 import type { WidgetPlacement } from "./widgets/types";
 import { CONTEXT_RENDERERS, NAVIGATION_RENDERERS, type ContextRenderContext, type NavigationRenderContext } from "./journal/widget-renderers";
@@ -37,6 +35,7 @@ import { useDayContext } from "./journal/use-day-context";
 import { useOnThisDayPhotos } from "./journal/use-on-this-day-photos";
 import { useEntryLocation } from "./journal/use-entry-location";
 import { useEntrySession } from "./journal/use-entry-session";
+import { useOpenDay } from "./journal/use-open-day";
 import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
 import { useSettings } from "./journal/use-settings";
@@ -50,8 +49,6 @@ import type { LiveMarkdownEditorHandle } from "./live-markdown-editor";
 
 const LiveMarkdownEditor = lazy(() => import("./live-markdown-editor"));
 
-type RevisionDiffLine = { type: "added" | "removed" | "context" | "skip"; text: string; count?: number };
-type RevisionSummary = { id: number; createdAt: string; words: number; diff: { additions: number; deletions: number; lines: RevisionDiffLine[] } };
 type EditorViewMode = "rich" | "source" | "preview";
 type CommandIconName = "edit" | "markdown" | "read" | "focus";
 
@@ -70,11 +67,6 @@ function ToolbarIcon({ icon, className = "toolbar-icon" }: { icon: IconNode; cla
   </svg>;
 }
 
-const parseIso = (value: string | null) => {
-  if (!value || !DATE_PATTERN.test(value)) return null;
-  const date = fromIso(value);
-  return iso(date) === value ? date : null;
-};
 const VIEW_SEQUENCE: EditorViewMode[] = ["rich", "source", "preview"];
 const VIEW_LABEL: Record<EditorViewMode, string> = {
   rich: "Editor",
@@ -101,16 +93,17 @@ function keepSourceCursorVisible(textarea: HTMLTextAreaElement) {
 }
 
 export default function Journal() {
-  const today = useMemo(() => iso(new Date()), []);
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [dayWords, setDayWords] = useState<Record<string, number>>({});
   const [view, setView] = useState<EditorViewMode>("rich");
   const { settings, change: changeSettings, drafted: draftedSettings, hasDraft, editDraft, saveDraft } = useSettings();
-  const recordDayWords = useCallback((date: string, words: number) => setDayWords((days) => ({ ...days, [date]: words })), []);
   // A hidden Widget fetches nothing; the layout is unknown until the settings load.
   const dataNeeds = widgetDataNeeds(settings ? settings.widgetLayout : null);
   const { tags, people, refreshReferences: loadReferences } = useJournalReferences(dataNeeds.references);
-  const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords, onJournalChange: loadReferences });
+  const { state: editing, session } = useEntrySession({
+    autoSave: settings?.autoSave,
+    onDayWords: (date, words) => day.recordWords(date, words),
+    onJournalChange: () => { day.journalChanged(); void loadReferences(); },
+  });
+  const { day, today, month, dayWords, changes } = useOpenDay(session);
   const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut, deviceFull } = editing;
   const { activities, photos } = useDayContext(selected, dataNeeds.providers);
   const randomMemory = useRandomMemory(selected, dataNeeds.randomMemory);
@@ -124,8 +117,6 @@ export default function Journal() {
   const [showTools, setShowTools] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [outlineJump, setOutlineJump] = useState<number | null>(null);
-  const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
-  const [revisionsLoading, setRevisionsLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [propertyNames, setPropertyNames] = useState<string[]>([]);
   const [showCalendar, setShowCalendar] = useState(false);
@@ -154,22 +145,6 @@ export default function Journal() {
     setShowTools(false);
     setShowOutline(false);
   }
-
-  const loadCalendar = useCallback(async (date: Date) => {
-    const key = monthKey(date);
-    setDayWords(session.cache.calendar(key));
-    try {
-      const response = await fetch(`/api/calendar?month=${key}`);
-      if (!response.ok) return;
-      const result = await response.json();
-      const entries: CalendarEntry[] = Array.isArray(result.entries)
-        ? result.entries
-        : (result.dates || []).map((entryDate: string) => ({ date: entryDate, words: 0 }));
-      setDayWords(session.cache.rememberCalendar(key, entries));
-    } catch {
-      // The cached calendar remains usable offline.
-    }
-  }, [session]);
 
   const openAttachments = useCallback(() => {
     void session.flush();
@@ -249,31 +224,8 @@ export default function Journal() {
   }, [showTools]);
 
   useEffect(() => {
-    const dateFromUrl = () => new URLSearchParams(window.location.search).get("date");
-    const initial = dateFromUrl();
-    if (parseIso(initial)) {
-      void session.open(initial!);
-      setMonth(new Date(fromIso(initial!).getFullYear(), fromIso(initial!).getMonth(), 1));
-    } else {
-      window.history.replaceState({ date: today }, "", `?date=${today}`);
-      void session.open(today);
-    }
-
-    const onPopState = () => {
-      const date = dateFromUrl();
-      const parsed = parseIso(date);
-      const next = parsed ? date! : today;
-      if (!parsed) window.history.replaceState({ date: today }, "", `?date=${today}`);
-      void session.open(next);
-      setMonth(new Date(fromIso(next).getFullYear(), fromIso(next).getMonth(), 1));
-      setView("rich");
-      setShowCalendar(false);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [session, today]);
-
-  useEffect(() => {
+    setView("rich");
+    setShowCalendar(false);
     setShowAllMemories(false);
     // Back and Forward can change the Day behind these, and both act on one Day.
     setShowRevisions(false);
@@ -281,9 +233,6 @@ export default function Journal() {
   }, [selected]);
 
   useEffect(() => { setOpenPhoto(null); }, [selected]);
-
-  // Also after Pending Entries have been sent; moving between months sends nothing.
-  useEffect(() => { void loadCalendar(month); }, [loadCalendar, month, editing.syncRevision]);
 
   const resizeSourceEditor = useCallback((target?: HTMLTextAreaElement | null) => {
     const editor = target ?? sourceEditorRef.current;
@@ -333,25 +282,14 @@ export default function Journal() {
     }
   }
 
-  function choose(date: string, updateHistory = true) {
+  function choose(date: string) {
     // Opening a Day sends what is unsaved on the one being left.
-    void session.open(date);
-    if (date === selected) {
-      const current = fromIso(date);
-      setMonth(new Date(current.getFullYear(), current.getMonth(), 1));
-      setShowCalendar(false);
-      return;
-    }
-    setMonth(new Date(fromIso(date).getFullYear(), fromIso(date).getMonth(), 1));
-    setView("rich");
+    day.choose(date);
     setShowCalendar(false);
-    if (updateHistory) window.history.pushState({ date }, "", `?date=${date}`);
   }
 
   function moveDay(offset: number) {
-    const date = fromIso(selected);
-    date.setDate(date.getDate() + offset);
-    choose(iso(date));
+    choose(shiftDate(selected, offset)!);
   }
 
   async function uploadFile(file: File): Promise<AttachmentSummary | null> {
@@ -368,29 +306,6 @@ export default function Journal() {
     session.amend(date, (content) => `${content}${content && !content.endsWith("\n") ? "\n" : ""}${markdown.join("\n")}\n`);
   }
 
-  async function openRevisions() {
-    const date = selected;
-    setShowRevisions(true);
-    setRevisionsLoading(true);
-    try {
-      const response = await fetch(`/api/revisions?date=${date}`, { cache: "no-store" });
-      if (!response.ok) return;
-      const { revisions: loaded } = await response.json();
-      if (session.getState().date === date) setRevisions(loaded);
-    } finally {
-      setRevisionsLoading(false);
-    }
-  }
-
-  async function restoreRevision(id: number) {
-    const date = selected;
-    const response = await fetch(`/api/revisions/${id}?date=${date}`, { cache: "no-store" });
-    if (!response.ok) return;
-    const revision = await response.json();
-    session.amend(date, () => revision.content);
-    setShowRevisions(false);
-  }
-
   // The inline picker in the Properties panel saves on the spot, unlike the
   // settings dialog where changes are committed by Save settings.
   function savePropertyIcon(property: string, icon: string | null) {
@@ -403,7 +318,7 @@ export default function Journal() {
 
   function navigationWidgets() {
     const layout = settings?.widgetLayout || DEFAULT_WIDGET_LAYOUT;
-    const context: NavigationRenderContext = { month, selected, dayWords, tags, people, onMonthChange: setMonth, onSelect: choose };
+    const context: NavigationRenderContext = { month, today, changes, selected, dayWords, tags, people, onMonthChange: day.showMonth, onSelect: choose };
     return layout.navigation.map((id) => layout.hidden.includes(id) ? null : NAVIGATION_RENDERERS[id](context));
   }
 
@@ -565,7 +480,7 @@ export default function Journal() {
               <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); autoLocationAttemptedRef.current.add(selected); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country to metadata</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); setAttachmentPicker("all"); }}><ToolbarIcon icon={AttachmentIcon} /><span><b>Add attachment</b><small>Upload a file or choose from your library</small></span></button>
               <button type="button" role="menuitem" disabled={outline.length === 0} onClick={() => { setShowOutline((value) => !value); setShowStats(false); setShowTools(false); }}><ToolbarIcon icon={OutlineIcon} /><span><b>Outline</b><small>{outline.length ? `${outline.length} ${outline.length === 1 ? "heading" : "headings"}` : "No headings yet"}</small></span></button>
-              <button type="button" role="menuitem" onClick={() => { setShowTools(false); void openRevisions(); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
+              <button type="button" role="menuitem" onClick={() => { setShowTools(false); setShowRevisions(true); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
             </div>}
           </div>
           <button className={`command-icon-button ${focusMode ? "active" : ""}`} type="button" aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"} title={focusMode ? "Exit focus mode" : "Focus mode"} aria-pressed={focusMode} onClick={() => { setFocusMode((value) => !value); setShowTools(false); }}><CommandIcon name="focus" /></button>
@@ -613,10 +528,10 @@ export default function Journal() {
       />}
 
       {showRevisions && <RevisionsDialog
-        revisions={revisions}
-        loading={revisionsLoading}
+        key={selected}
+        date={selected}
         onClose={() => setShowRevisions(false)}
-        onRestore={restoreRevision}
+        onRestore={(content) => session.amend(selected, () => content)}
       />}
 
       <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={(markdown) => appendAttachments(selected, markdown)} onBeforeNavigate={flushBeforeNavigating} />

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { displayDate, fromIso } from "./date-utils";
+import { displayDate, fromIso } from "@/lib/iso-date";
 import type { Memory, WidgetPlacement } from "./types";
 
 export function MemoryWidgetShell({ placement, widgetClass, titleId, eyebrow, action, children }: {

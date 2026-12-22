@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { DayPhoto, DayPhotoActivity } from "@/lib/day-activity-types";
 import { selectImmichWidgetPhotos } from "@/lib/immich-photo-selection";
 import type { ImmichWidgetSettings } from "@/lib/widget-settings";
-import { displayDate } from "./date-utils";
+import { displayDate } from "@/lib/iso-date";
 import type { WidgetPlacement } from "./types";
 
 // Day photos are proxied through Immich's image route, whichever Provider reported them.

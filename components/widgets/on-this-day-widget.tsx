@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { DayPhoto, PastDayPhotos } from "@/lib/day-activity-types";
 import { selectOnThisDayPhotos } from "@/lib/immich-photo-selection";
 import type { ImmichWidgetSettings } from "@/lib/widget-settings";
-import { displayDate } from "./date-utils";
+import { displayDate } from "@/lib/iso-date";
 import { immichImageUrl } from "./day-photos-widget";
 import type { WidgetPlacement } from "./types";
 

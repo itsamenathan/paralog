@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { WritingStats } from "@/lib/journal-insight-types";
-import { iso } from "./date-utils";
+import { displayMonth } from "@/lib/iso-date";
 
 const number = new Intl.NumberFormat("en-US");
 
@@ -11,26 +11,29 @@ function comparison(stats: WritingStats) {
   return `${direction} ${Math.abs(stats.percentChange || 0)}% vs last month`;
 }
 
-export function WritingStatsWidget({ month }: { month: string }) {
+export function WritingStatsWidget({ month, today, changes }: { month: string; today: string; changes: number }) {
   const [stats, setStats] = useState<WritingStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const today = iso(new Date());
 
+  useEffect(() => {
+    setStats(null);
+    setLoading(true);
+  }, [month, today]);
+
+  // Also after a change to any Entry, keeping the old numbers up until the new ones arrive.
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setStats(null);
-    setLoading(true);
     fetch(`/api/stats?${new URLSearchParams({ month, today })}`, { cache: "no-store", signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((value) => { if (active && value) setStats(value); })
       .catch(() => undefined)
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [month, today]);
+  }, [month, today, changes]);
 
   if (!loading && (!stats || (stats.activeDays === 0 && stats.longestStreak === 0))) return null;
-  const label = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
+  const label = displayMonth(month);
   return <section className="writing-stats-widget widget widget-stats" aria-label={`Writing statistics for ${label}`}>
     <div className="widget-heading"><p className="eyebrow">WRITING STATS</p><span>{label}</span></div>
     {loading && !stats ? <p className="widget-loading">Calculating…</p> : stats && <>

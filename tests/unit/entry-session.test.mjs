@@ -306,7 +306,8 @@ test("a copy served from the offline cache is not treated as a change made elsew
 test("an edit made offline is Pending on the device, then sent when the connection returns", async () => {
   const server = fakeServer();
   server.writeElsewhere(DAY, "base");
-  const { session, clock, state, storage } = await opened({ server });
+  let told = 0;
+  const { session, clock, state, storage } = await opened({ server, onJournalChange: () => { told += 1; } });
   server.reachable = false;
   session.connectionChanged();
   assert.equal(state().online, false);
@@ -317,14 +318,13 @@ test("an edit made offline is Pending on the device, then sent when the connecti
   assert.equal(server.files.get(DAY), "base\n");
 
   server.reachable = true;
-  const revision = state().syncRevision;
   session.connectionChanged();
   await settle();
   assert.equal(server.files.get(DAY), "written on the train\n");
   assert.equal(state().saveState, "saved");
   assert.equal(state().online, true);
   assert.equal(JSON.parse(storage.getItem(`paralog:entry:${DAY}`)).pending, false);
-  assert.equal(state().syncRevision, revision + 1);
+  assert.equal(told, 1, "the calendar hears that Pending Entries were sent");
 });
 
 test("Pending Entries from an earlier visit are sent once when the journal starts", async () => {
