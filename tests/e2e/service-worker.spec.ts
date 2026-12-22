@@ -4,7 +4,7 @@ import { OFFLINE_RESPONSE_HEADER, RUNTIME_CACHE_PREFIX } from "../../lib/offline
 import { authenticate, seedEntry } from "./editor-fixtures";
 
 // Every other spec runs with the service worker blocked and fakes the offline
-// marker by hand. This one runs the real public/sw.js to check what the offline
+// marker by hand. This one runs the real worker to check what the offline
 // device contract promises: opened Entries and calendar months stay readable
 // without a network, live data is fetched network-first, and signing out leaves
 // no journal text on the device. The app only registers the worker when built for
@@ -110,6 +110,26 @@ test("serves an opened Entry and its calendar month from the device when the net
   await page.reload();
   await expect(page.locator(".live-editor-host .cm-editor")).toBeVisible();
   await expect(page.locator(".cm-line").filter({ hasText: writtenText }).first()).toBeVisible();
+  await page.close();
+});
+
+test("one visit is enough to write offline, and the app opens on the journal after visiting Attachments", async ({ browser, baseURL }) => {
+  const server = await serverThatCanGoAway(baseURL!);
+  const page = await browser.newPage({ baseURL: server.url });
+  await authenticate(page);
+  // Signing in reloads the page once; no page is loaded again after the worker takes over.
+  await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect.poll(async () => (await cachedBodies(page)).some((item) => new URL(item.url).pathname === "/" && item.body.includes('"page":"journal"'))).toBe(true);
+  await page.goto("/attachments");
+  await expect(page.getByRole("heading", { name: "Files and photos" })).toBeVisible();
+
+  server.goAway();
+  await page.goto("/");
+  await expect(page.locator(".live-editor-host .cm-editor")).toBeVisible();
+  await page.locator(".live-editor-host .cm-content").click();
+  await page.keyboard.type("Written without a network.");
+  await expect(page.locator(".save-control")).toHaveText("Saved offline");
   await page.close();
 });
 

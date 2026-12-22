@@ -86,6 +86,30 @@ function precompress(): Plugin {
   };
 }
 
+// Tells the service worker which files to store for offline use: every script and
+// stylesheet the client build produced, which runs before the worker's.
+function listAppFiles(): Plugin[] {
+  const files: string[] = [];
+  return [{
+    name: "paralog-collect-app-files",
+    apply: "build",
+    sharedDuringBuild: true,
+    applyToEnvironment: (environment) => environment.name === "client",
+    writeBundle(_options, bundle) {
+      files.push(...Object.keys(bundle).filter((name) => name.startsWith("_next/")).map((name) => `/${name}`).sort());
+    },
+  }, {
+    name: "paralog-list-app-files",
+    apply: "build",
+    sharedDuringBuild: true,
+    applyToEnvironment: (environment) => environment.name === "worker",
+    renderChunk(code) {
+      if (files.length === 0) throw new Error("The service worker was built before the client, so it has no files to store.");
+      return { code: code.replace("PARALOG_APP_FILES", JSON.stringify(files)), map: null };
+    },
+  }];
+}
+
 export default defineConfig({
   appType: "custom",
   resolve: { alias: { "@": root } },
@@ -93,7 +117,7 @@ export default defineConfig({
     "process.env.PARALOG_BUILD_SHA": JSON.stringify(buildSha),
     "process.env.PARALOG_BUILD_DATE": JSON.stringify(buildDate),
   },
-  plugins: lazyPlugins(() => [pinnedNode(), react(), devServer(), precompress()]),
+  plugins: lazyPlugins(() => [pinnedNode(), react(), devServer(), precompress(), listAppFiles()]),
   server: {
     host: "0.0.0.0",
     port: Number(process.env.PORT || 3000),
@@ -105,15 +129,25 @@ export default defineConfig({
     // The journal's own files change on every save.
     watch: { ignored: ["**/data/**", "**/.test-data/**", "**/dist/**", "**/test-results/**"] },
   },
-  // `vp build` builds both halves: the client into dist/client, the server and the Import command into dist/server.
+  // `vp build` builds the client and then its service worker into dist/client, and the server and the Import command
+  // into dist/server.
   builder: {},
   environments: {
     client: {
       build: {
         outDir: "dist/client",
-        // Installed service workers keep what is served under /_next/ for offline use (public/sw.js), a path from when
+        // Installed service workers keep what is served under /_next/ for offline use (worker/serve-offline.ts), a path from when
         // Paralog ran on Next.js. Renaming it would leave those devices without the app's scripts offline.
         assetsDir: "_next/static",
+      },
+    },
+    worker: {
+      consumer: "client",
+      build: {
+        outDir: "dist/client",
+        emptyOutDir: false,
+        copyPublicDir: false,
+        rollupOptions: { input: { sw: "worker/main.ts" }, output: { format: "iife", entryFileNames: "sw.js" } },
       },
     },
     ssr: {
@@ -132,7 +166,7 @@ export default defineConfig({
   // The code predates a formatter; formatting it is a change of its own.
   check: { fmt: false },
   lint: {
-    ignorePatterns: ["dist/**", "design-options/**", "public/sw.js"],
+    ignorePatterns: ["dist/**", "design-options/**"],
     plugins: ["react", "typescript", "oxc"],
     rules: {
       "react/rules-of-hooks": "error",
