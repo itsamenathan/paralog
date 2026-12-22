@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { authenticate, seedEntry, sourceValue } from "./editor-fixtures";
+import { dataDir, authenticate, seedEntry, sourceValue } from "./editor-fixtures";
 
 // A click dispatched before the surrounding layout settles takes no focus, and
 // the typing that follows would go nowhere instead of reaching the entry, so the
@@ -323,7 +323,7 @@ test("typing goes on when the device's storage is full, with a warning until it 
 
 test("a hand-placed file at a new Entry's place offers a choice instead of blocking the Day", async ({ page, browserName }) => {
   const [date, name] = browserName === "webkit" ? ["2098-03-04", "2098-03-04-Tuesday.md"] : ["2098-03-03", "2098-03-03-Monday.md"];
-  const file = path.join(".test-data/e2e/2098/03-March", name);
+  const file = path.join(dataDir, "2098/03-March", name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, "Placed here by hand.\n");
   await page.goto(`/?date=${date}`);

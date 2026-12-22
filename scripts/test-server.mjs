@@ -104,7 +104,10 @@ async function serve(mode = "development") {
   fs.mkdirSync(dataDir, { recursive: true });
 
   const port = Number.parseInt(process.env.PARALOG_TEST_PORT || "3000", 10);
-  const child = spawn(process.execPath, serverArguments(mode), {
+  // Vite+ allows one dev server per folder unless told otherwise; this one has its own port and
+  // data, so it can run beside the worktree harness.
+  const args = [...serverArguments(mode), ...(mode === "development" ? ["--bypass-lock"] : [])];
+  const child = spawn(process.execPath, args, {
     cwd: root,
     windowsHide: true,
     stdio: "inherit",

@@ -1,5 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
+// Where the server under test keeps its journal; set per group by scripts/test-browsers.mjs.
+export const dataDir = process.env.PARALOG_E2E_DATA_DIR || ".test-data/e2e";
+
 export async function authenticate(page: Page) {
   await page.goto("/");
   const response = await page.request.post("/api/auth/login", { data: { password: "paralog" } });
