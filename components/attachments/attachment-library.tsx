@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import type { AttachmentListResponse, AttachmentSummary } from "@/lib/attachment-types";
 import { useTheme } from "@/components/journal/use-theme";
-import { uploadOne } from "./attachment-picker";
+import { refusedMessage, uploadAttachments } from "@/lib/attachment-upload";
 
 const EMPTY_TOTALS: AttachmentListResponse["totals"] = { files: 0, images: 0, documents: 0, linked: 0, unlinked: 0, missing: 0, bytes: 0 };
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
@@ -24,6 +24,8 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
   const [selected, setSelected] = useState<AttachmentSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const requests = useRef(0);
   const [uploading, setUploading] = useState<string[]>([]);
   const [online, setOnline] = useState(true);
   const [revisionWarning, setRevisionWarning] = useState<string[]>([]);
@@ -39,21 +41,24 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
     return result;
   }
 
+  // Only the newest question's answer is shown: the filters can change while one is on its way.
   async function load(cursor?: string) {
+    const id = ++requests.current;
     setLoading(true);
-    setError("");
     try {
       const response = await fetch(`/api/attachments?${params(cursor)}`, { cache: "no-store" });
       if (!response.ok) throw new Error("Could not load attachments");
       const result = await response.json() as AttachmentListResponse;
+      if (id !== requests.current) return;
+      setLoadError("");
       setItems((current) => cursor ? [...current, ...result.items] : result.items);
       setTotals(result.totals);
       setTotal(result.total);
       setNextCursor(result.nextCursor);
-      if (selected) setSelected(result.items.find((item) => item.path === selected.path) || (cursor ? selected : null));
+      setSelected((current) => current && (result.items.find((item) => item.path === current.path) || (cursor ? current : null)));
     } catch {
-      setError("Could not load the attachment library.");
-    } finally { setLoading(false); }
+      if (id === requests.current) setLoadError("Could not load the attachment library.");
+    } finally { if (id === requests.current) setLoading(false); }
   }
 
   useEffect(() => { setOnline(navigator.onLine); const update = () => setOnline(navigator.onLine); window.addEventListener("online", update); window.addEventListener("offline", update); return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); }; }, []);
@@ -63,22 +68,26 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
     if (!online || !files.length) return;
     setUploading(files.map((file) => file.name));
     setError("");
-    const failures: string[] = [];
-    for (let index = 0; index < files.length; index += 3) {
-      await Promise.all(files.slice(index, index + 3).map(async (file) => { try { await uploadOne(file); } catch { failures.push(file.name); } finally { setUploading((current) => current.filter((name) => name !== file.name)); } }));
-    }
-    if (failures.length) setError(`${failures.length} ${failures.length === 1 ? "file" : "files"} could not be uploaded.`);
+    const { refused } = await uploadAttachments(files, { onSettled: (file) => setUploading((current) => {
+      const index = current.indexOf(file.name);
+      return current.filter((_name, position) => position !== index);
+    }) });
+    setError(refusedMessage(refused));
     await load();
   }
 
   async function remove(acknowledgeRevisionReferences = false) {
     if (!selected || selected.missing || !online) return;
     setError("");
-    const response = await fetch("/api/attachments", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: selected.path, acknowledgeRevisionReferences }) });
-    if (response.ok) { setSelected(null); setRevisionWarning([]); await load(); return; }
-    const result = await response.json();
-    if (response.status === 409 && result.code === "revision_warning") { setRevisionWarning(result.revisionDates || []); return; }
-    setError(result.error || "Could not delete attachment.");
+    try {
+      const response = await fetch("/api/attachments", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: selected.path, acknowledgeRevisionReferences }) });
+      if (response.ok) { setSelected(null); setRevisionWarning([]); await load(); return; }
+      const result = await response.json();
+      if (response.status === 409 && result.code === "revision_warning") { setRevisionWarning(result.revisionDates || []); return; }
+      setError(result.error || "Could not delete attachment.");
+    } catch {
+      setError("Could not delete the attachment because the server can’t be reached.");
+    }
   }
 
   return <main className="attachment-shell">
@@ -102,7 +111,7 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
       <select aria-label="Sort attachments" value={sort} onChange={(event) => setSort(event.target.value)}><option value="added-desc">Newest first</option><option value="added-asc">Oldest first</option><option value="name-asc">Name</option><option value="size-desc">Largest first</option></select>
     </section>
     {uploading.length > 0 && <div className="attachment-upload-status" role="status">Uploading {uploading.join(", ")}</div>}
-    {error && <p className="attachment-error" role="alert">{error}</p>}
+    {(error || loadError) && <p className="attachment-error" role="alert">{error || loadError}</p>}
     <div className={`attachment-library-layout ${selected ? "has-detail" : ""}`} onDragOver={(event) => { if (online && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (!online) return; event.preventDefault(); void upload([...event.dataTransfer.files]); }}>
       <section><div className="attachment-results-heading"><strong>{total} {total === 1 ? "result" : "results"}</strong><small>Drop files here to upload</small></div><div className="attachment-grid" aria-busy={loading}>
         {!loading && items.length === 0 && <div className="attachment-empty"><h2>No attachments found</h2><p>Try changing the filters or upload a file.</p></div>}

@@ -14,7 +14,9 @@ import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } f
 import { mentionBeingTyped } from "@/lib/entry-text";
 import { propertyBlock } from "@/lib/front-matter";
 import { attachmentMarkdown } from "@/lib/attachment-links";
-import type { AttachmentKind, AttachmentSummary } from "@/lib/attachment-types";
+import type { AttachmentKind } from "@/lib/attachment-types";
+import { refusedMessage, uploadAttachments } from "@/lib/attachment-upload";
+import { insertionPoints, type InsertionPoint } from "@/lib/editor/insertion-points";
 import { propertyIconName, type PropertyIcons } from "@/lib/property-icons";
 import type { EntryCursorPlacement } from "@/lib/settings-types";
 import { AttachmentPicker } from "./attachments/attachment-picker";
@@ -33,7 +35,6 @@ import {
 export type LiveMarkdownEditorProps = {
   markdown: string;
   onChange: (markdown: string) => void;
-  onUpload: (file: File) => Promise<AttachmentSummary | null>;
   // Attachments whose upload finished after this editor moved on from the Day.
   onLateUpload: (date: string, markdown: string[]) => void;
   entryDate: string;
@@ -101,13 +102,12 @@ const editorSetup = [
   ]),
 ];
 
-const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEditorProps>(function LiveMarkdownEditor({ markdown: value, onChange, onUpload, onLateUpload, entryDate, loading, online, template, jumpToLine, onJumpHandled, vimMode, entryCursorPlacement, tags, people, onBeforeAttachmentNavigation, propertyIcons, onPropertyIconChange }, ref) {
+const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEditorProps>(function LiveMarkdownEditor({ markdown: value, onChange, onLateUpload, entryDate, loading, online, template, jumpToLine, onJumpHandled, vimMode, entryCursorPlacement, tags, people, onBeforeAttachmentNavigation, propertyIcons, onPropertyIconChange }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const vimCompartment = useRef(new Compartment());
   const iconCompartment = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
-  const onUploadRef = useRef(onUpload);
   const externalUpdate = useRef(false);
   const onLateUploadRef = useRef(onLateUpload);
   // The Day whose Entry the editor holds, whether its text has finished loading,
@@ -122,12 +122,13 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   const [referenceQuery, setReferenceQuery] = useState<ReferenceQuery | null>(null);
   const [menuIndex, setMenuIndex] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(0);
   const [uploadError, setUploadError] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [pickerMode, setPickerMode] = useState<"all" | AttachmentKind | null>(null);
-  const [pickerPosition, setPickerPosition] = useState<number | null>(null);
+  const [points] = useState(insertionPoints);
+  const pickerPoint = useRef<InsertionPoint | null>(null);
   const [iconProperty, setIconProperty] = useState<string | null>(null);
   // Kept stable so a reconfigure only ever fires for an actual icon change.
   const openIconPickerRef = useRef<(property: string) => void>(() => {});
@@ -137,7 +138,6 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   const cursorPlacementRef = useRef(entryCursorPlacement);
   propertyIconsRef.current = propertyIcons;
   onChangeRef.current = onChange;
-  onUploadRef.current = onUpload;
   onLateUploadRef.current = onLateUpload;
 
   const selectMenuIndex = (index: number) => {
@@ -148,34 +148,36 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
 
   useEffect(() => { selectMenuIndex(0); }, [slashQuery, referenceQuery?.kind, referenceQuery?.query]);
 
-  async function insertUploads(files: File[], position?: number) {
+  async function insertUploads(files: File[], position: number) {
     const view = editor.current;
     if (!view || files.length === 0) return;
     const date = shownDate.current;
-    setUploading(true);
+    // Writing goes on while files upload; the links still go where they were dropped.
+    const point = points.hold(position);
+    setUploading((count) => count + 1);
     setUploadError("");
-    try {
-      const uploads = (await Promise.all(files.map((file) => onUploadRef.current(file)))).filter((result): result is AttachmentSummary => Boolean(result));
-      const results = uploads.map(attachmentMarkdown);
-      if (results.length === 0) throw new Error("Upload failed");
-      // The Owner can open another Day, or leave Live Preview, while files upload.
-      if (editor.current !== view || shownDate.current !== date) onLateUploadRef.current(date, results);
-      else insertMarkdown(results, position);
-    } catch {
-      setUploadError("Could not upload attachment");
-    } finally {
-      setUploading(false);
-    }
+    const { uploaded, refused } = await uploadAttachments(files);
+    points.release(point);
+    setUploading((count) => count - 1);
+    setUploadError(refusedMessage(refused));
+    if (uploaded.length === 0) return;
+    const links = uploaded.map(attachmentMarkdown);
+    // The Owner can open another Day, or leave Live Preview, while files upload.
+    if (editor.current !== view || shownDate.current !== date) onLateUploadRef.current(date, links);
+    else insertMarkdown(links, point.position);
   }
 
   function insertMarkdown(results: string[], position?: number) {
     const view = editor.current;
     if (!view || results.length === 0) return;
-    const target = Math.min(position ?? view.state.selection.main.head, view.state.doc.length);
+    const cursor = view.state.selection.main;
+    const target = Math.min(position ?? cursor.head, view.state.doc.length);
     const before = target > 0 ? view.state.doc.sliceString(target - 1, target) : "";
     const insert = `${before && before !== "\n" ? "\n" : ""}${results.join("\n")}\n`;
-    view.dispatch({ changes: { from: target, insert }, selection: { anchor: target + insert.length } });
-    window.requestAnimationFrame(() => view.focus());
+    // The cursor follows the links only when it was still waiting where they go.
+    const waiting = cursor.empty && cursor.head === target;
+    view.dispatch({ changes: { from: target, insert }, ...(waiting ? { selection: { anchor: target + insert.length } } : {}) });
+    if (waiting) window.requestAnimationFrame(() => view.focus());
   }
 
   useEffect(() => {
@@ -274,6 +276,7 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
         }),
         placeholder("What’s on your mind?"),
         livePreviewExtension(),
+        points.extension,
         Prec.high(editorEvents),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !externalUpdate.current) onChangeRef.current(update.state.doc.toString());
@@ -375,7 +378,7 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
       shownDate.current = entryDate;
       opening.current = true;
       touched.current = false;
-      setPickerMode(null);
+      closePicker();
       openEntry(view, value, cursor);
     } else if (current !== value) {
       if (opening.current) finishOpeningEntry(view, value, touched.current ? null : cursor);
@@ -485,14 +488,26 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
     view.focus();
   }
 
+  function openPicker(mode: "all" | AttachmentKind) {
+    const position = clearSlash();
+    if (position !== null) pickerPoint.current = points.hold(position);
+    setPickerMode(mode);
+  }
+
+  function closePicker() {
+    if (pickerPoint.current) points.release(pickerPoint.current);
+    pickerPoint.current = null;
+    setPickerMode(null);
+  }
+
   const slashCommands = [
     { label: "Heading", hint: "Section heading", run: () => runSlash("## ") },
     { label: "List", hint: "Bulleted list", run: () => runSlash("- ") },
     { label: "Task", hint: "Markdown checkbox", run: () => runSlash("- [ ] ") },
     { label: "Quote", hint: "Block quote", run: () => runSlash("> ") },
     { label: "Code block", hint: "Fenced code", run: () => runSlash("```\n\n```", 4) },
-    { label: "Image", hint: "Upload or choose an image", run: () => { const position = clearSlash(); setPickerPosition(position); setPickerMode("image"); } },
-    { label: "Attachment", hint: "Upload or choose any file", run: () => { const position = clearSlash(); setPickerPosition(position); setPickerMode("all"); } },
+    { label: "Image", hint: "Upload or choose an image", run: () => openPicker("image") },
+    { label: "Attachment", hint: "Upload or choose any file", run: () => openPicker("all") },
     ...(template ? [{ label: "Template", hint: "Insert your entry template", run: () => runSlash(template) }] : []),
   ].filter((command) => slashQuery === null || command.label.toLowerCase().includes(slashQuery));
 
@@ -554,7 +569,7 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   }, [menuItems.length, normalizedReferenceQuery, referenceQuery?.kind, slashQuery]);
 
   return <div className="live-markdown-editor">
-    {(uploading || uploadError) && <div className={`editor-upload-feedback ${uploadError ? "error" : ""}`} role="status">{uploadError || "Uploading…"}</div>}
+    {(uploading > 0 || uploadError) && <div className={`editor-upload-feedback ${uploadError ? "error" : ""}`} role="status">{uploadError || "Uploading…"}</div>}
     {showLinkInput && <form className="link-insert" onSubmit={(event) => { event.preventDefault(); applyLink(); }}>
       <input autoFocus type="text" inputMode="url" placeholder="https://example.com" value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} />
       <button type="submit">Insert link</button>
@@ -568,7 +583,7 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
       <button type="button" aria-label="Link selection" onClick={() => setShowLinkInput(true)}>↗</button>
       <button type="button" aria-label="Code selection" onClick={() => format("code")}>{"<>"}</button>
     </div>}
-    <AttachmentPicker open={pickerMode !== null} mode={pickerMode || "all"} entryDate={entryDate} online={online} onClose={() => setPickerMode(null)} onInsert={(markdown) => insertMarkdown(markdown, pickerPosition ?? undefined)} onBeforeNavigate={onBeforeAttachmentNavigation} />
+    <AttachmentPicker open={pickerMode !== null} mode={pickerMode || "all"} entryDate={entryDate} online={online} onClose={closePicker} onInsert={(markdown) => insertMarkdown(markdown, pickerPoint.current?.position)} onBeforeNavigate={onBeforeAttachmentNavigation} />
     {iconProperty && <PropertyIconPopover
       property={iconProperty}
       value={propertyIconName(propertyIcons, iconProperty)}
