@@ -211,16 +211,18 @@ export function collectLivePreviewNodes(
           const marks = directChildRanges(node, "LinkMark");
           // Everything after the label, `](address "title")`, is syntax, not just the brackets.
           const markerRanges = marks.length >= 2 ? [marks[0], { from: marks[1].from, to: node.to }] : marks;
-          const match = text.match(cursor.name === "Image" ? /^!\[([^\]]*)\]\(([^)]+)\)$/ : /^\[([^\]]+)\]\(([^)]+)\)$/);
-          if (!match) return;
-          const labelOffset = cursor.name === "Image" ? 2 : 1;
+          // The parser knows where the label and address end, whatever they contain.
+          const address = node.getChild("URL");
+          if (marks.length < 2 || !address) return;
+          const image = cursor.name === "Image";
+          const label = { from: marks[0].to, to: marks[1].from };
+          if (!image && label.from === label.to) return;
           add({
-            kind: cursor.name === "Image" ? "image" : "link",
-            from: node.from + labelOffset,
-            to: node.from + labelOffset + match[1].length,
+            kind: image ? "image" : "link",
+            ...label,
             lineFrom: line.from,
             markerRanges,
-            attributes: { href: match[2].trim(), label: match[1], fullFrom: node.from, fullTo: node.to },
+            attributes: { href: state.sliceDoc(address.from, address.to).replace(/^<(.*)>$/, "$1"), label: state.sliceDoc(label.from, label.to).replace(/\\(?=[!-/:-@[-`{-~])/g, ""), fullFrom: node.from, fullTo: node.to },
           });
           return;
         }

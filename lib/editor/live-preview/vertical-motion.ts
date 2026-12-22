@@ -2,7 +2,7 @@ import { EditorSelection, type SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Vim, type MotionFn } from "@replit/codemirror-vim";
 
-const imageMarkdown = /!\[[^\]]*\]\([^)]+\)/;
+const imageMarkdown = /!\[.*\]\([^)]+\)/;
 let vimNavigationConfigured = false;
 
 function cursorTop(view: EditorView, position: number) {

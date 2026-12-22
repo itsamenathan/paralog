@@ -20,7 +20,7 @@ import { calculateWritingStats, searchJournalDocuments, selectRandomMemory } fro
 import { entryOutline, mentions, mentionBeingTyped } from "../lib/entry-text.ts";
 import { localClock, notificationDue } from "../lib/notifications/clock.ts";
 import { cleanSchedule, validTimezone } from "../lib/notifications/validation.ts";
-import { attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../lib/attachment-references.ts";
+import { attachmentFileUrl, attachmentMarkdown, attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../lib/attachment-links.ts";
 import { entryNeedsContentIndex } from "../lib/content-index-state.ts";
 import { entryFileDate, preferredEntryFile } from "../lib/entry-files.ts";
 import { isRealDate, planImport } from "../lib/entry-import.ts";
@@ -55,6 +55,36 @@ test("attachment references count Markdown links while ignoring code", () => {
   assert.equal(references.get("attachments/2026/07/photo.png"), 2);
   assert.equal(references.get("attachments/2026/07/notes.pdf"), 1);
   assert.equal(references.size, 2);
+});
+
+test("every link written for an Attachment is found again, whatever its name", () => {
+  const names = ["photo[1].png", "a]b[c.png", "back\\slash.txt", "photo (1).png", "one`two.txt", "two\nlines.txt", "[x](y).txt", "café #1 @home.png", "plain.txt"];
+  for (const name of names) {
+    for (const kind of ["image", "document"]) {
+      const attachmentPath = `attachments/2026/07/${name.replaceAll("\\", "").replace("\n", " ")}`;
+      const link = attachmentMarkdown({ displayName: name, kind, fileUrl: attachmentFileUrl(attachmentPath) });
+      const content = `Before \`code\` ${link} and \`more\` after`;
+      assert.deepEqual([...attachmentReferencesInMarkdown(content)], [[attachmentPath, 1]], link);
+      assert.deepEqual(indexedJournalReferences(link), [], link);
+    }
+  }
+});
+
+test("hand-written Attachment links are found whatever their label holds", () => {
+  const image = "attachments/2026/07/a.png";
+  const file = "attachments/2026/07/b(1).pdf";
+  for (const content of [`[![alt](${image})](${file})`, `![a [nested] label](${image}) [x](<${file}> "title")`, `[a\\]b]: ${image}\n[over\ntwo lines](${file} "title")`]) {
+    assert.deepEqual([...attachmentReferencesInMarkdown(content).keys()].sort(), [image, file], content);
+  }
+});
+
+test("Live Preview reads the label and address of any link the parser accepts", () => {
+  const read = (doc) => collectLivePreviewNodes(EditorState.create({ doc: `${doc}\n\nend`, extensions: [markdown({ base: markdownLanguage })] }), [{ from: 0, to: doc.length }])
+    .filter((node) => ["link", "image"].includes(node.kind)).map(({ kind, attributes }) => [kind, attributes.label, attributes.href]);
+  assert.deepEqual(read("![photo\\[1\\].png](/a.png)"), [["image", "photo[1].png", "/a.png"]]);
+  assert.deepEqual(read('[site](https://example.com "title")'), [["link", "site", "https://example.com"]]);
+  assert.deepEqual(read("[file](/b(1).pdf)"), [["link", "file", "/b(1).pdf"]]);
+  assert.deepEqual(read("[](/a) [text]() [text]"), []);
 });
 
 test("journal reference indexing normalizes names and counts occurrences", () => {

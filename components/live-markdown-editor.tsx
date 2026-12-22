@@ -13,7 +13,8 @@ import { continueMarkdownList, exitEmptyMarkdownBlock, externalDocumentChange, k
 import { toggleInlineMarkup, toggleLink, wrapSelectionOnInput, type InlineMarkup } from "@/lib/editor/markup";
 import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } from "@/lib/editor/live-preview";
 import { mentionBeingTyped } from "@/lib/entry-text";
-import { attachmentMarkdown, type AttachmentKind, type AttachmentSummary } from "@/lib/attachment-types";
+import { attachmentMarkdown } from "@/lib/attachment-links";
+import type { AttachmentKind, AttachmentSummary } from "@/lib/attachment-types";
 import { propertyIconName, type PropertyIcons } from "@/lib/property-icons";
 import type { EntryCursorPlacement } from "./journal/types";
 import { AttachmentPicker } from "./attachments/attachment-picker";

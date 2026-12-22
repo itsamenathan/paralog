@@ -6,5 +6,4 @@ export { randomMemory, searchEntries, writingStats } from "@/lib/journal/insight
 export { entriesMentioning, entriesTagged, people, references, tags } from "@/lib/journal/references";
 export { revisionForDate, revisionsForDate } from "@/lib/journal/revisions";
 export { settings, updateSettings } from "@/lib/journal/settings";
-export { saveUpload, uploadPath } from "@/lib/journal/uploads";
-export { deleteAttachment, listAttachments } from "@/lib/journal/attachments";
+export { deleteAttachment, listAttachments, saveAttachment } from "@/lib/journal/attachments";

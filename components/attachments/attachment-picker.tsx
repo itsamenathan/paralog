@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
-import { attachmentMarkdown, type AttachmentKind, type AttachmentListResponse, type AttachmentSummary } from "@/lib/attachment-types";
+import { attachmentMarkdown } from "@/lib/attachment-links";
+import type { AttachmentKind, AttachmentListResponse, AttachmentSummary } from "@/lib/attachment-types";
 
 async function uploadOne(file: File) {
   const data = new FormData();
