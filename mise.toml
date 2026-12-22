@@ -49,3 +49,7 @@ run = "node scripts/test-server.mjs status"
 [tasks."test:stop"]
 description = "Stop the local test server"
 run = "node scripts/test-server.mjs stop"
+
+[tasks.harness]
+description = "Per-worktree test harness: fictional journal, own port, tailnet https: mise run harness -- <setup|reset|dev|preview|stop|status|info|https> [--background]"
+run = "node scripts/harness.mjs"
