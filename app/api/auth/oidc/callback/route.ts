@@ -1,3 +1,4 @@
+import { publicRoute } from "@/lib/request";
 import { requestCookie, setCookie } from "@/lib/request/cookies";
 import { oidcConfig, sessionSecret, signIn } from "@/lib/auth";
 import { log } from "@/lib/log";
@@ -11,7 +12,7 @@ function redirect(location: string) {
   return new Response(null, { status: 303, headers: { Location: location } });
 }
 
-export async function GET(request: Request) {
+export const GET = publicRoute(async (request: Request) => {
   const config = oidcConfig();
   if (!config) return redirect("/?oidc_error=unavailable");
   // Without this browser's sign-in state the callback did not start here, or took too long.
@@ -35,4 +36,4 @@ export async function GET(request: Request) {
     log.error("Pocket ID sign-in failed", error, { issuer: config.issuer });
     return redirect("/?oidc_error=failed");
   }
-}
+});

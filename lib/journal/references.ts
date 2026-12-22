@@ -1,17 +1,15 @@
 import { and, desc, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
 import { entries, journalReferencesTable } from "@/lib/db/schema";
 import { entryExcerpt } from "@/lib/entry-excerpt";
 import type { Mention } from "@/lib/entry-text";
-import { syncEntryContentIndex } from "./content-index";
+import { indexedContent } from "./entry-index";
 import { entryWords, readEntries } from "./entries";
 
 // Tag and person pages show more of each Entry than a Memory does.
 const REFERENCE_EXCERPT_LENGTH = 220;
 
 export function references() {
-  syncEntryContentIndex();
-  const rows = db().select().from(journalReferencesTable).orderBy(desc(journalReferencesTable.entryDate)).all();
+  const rows = indexedContent().select().from(journalReferencesTable).orderBy(desc(journalReferencesTable.entryDate)).all();
   const clouds = {
     tag: new Map<string, { name: string; dates: string[] }>(),
     person: new Map<string, { name: string; dates: string[] }>(),
@@ -34,8 +32,7 @@ export function people() { return references().people; }
 function entriesWithReference(value: string, kind: Mention["kind"]) {
   const key = value.normalize("NFC").toLocaleLowerCase();
   if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(key)) return [];
-  syncEntryContentIndex();
-  const rows = db().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate })
+  const rows = indexedContent().select({ date: entries.date, path: entries.path, startingTemplate: entries.startingTemplate })
     .from(journalReferencesTable)
     .innerJoin(entries, eq(journalReferencesTable.entryDate, entries.date))
     .where(and(eq(journalReferencesTable.kind, kind), eq(journalReferencesTable.normalizedName, key)))

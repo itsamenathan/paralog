@@ -1,4 +1,5 @@
 import { entryFileDate } from "./entry-files.ts";
+import { isRealDate } from "./iso-date.ts";
 
 export type ImportSkipReason =
   | "hidden"
@@ -22,12 +23,6 @@ export const importSkipDescriptions: Record<ImportSkipReason, string> = {
 export type ImportFile = { relativePath: string };
 export type ImportPlanItem = { relativePath: string; date: string };
 export type ImportSkip = { relativePath: string; reason: ImportSkipReason; date?: string };
-
-export function isRealDate(date: string) {
-  const [year, month, day] = date.split("-").map(Number);
-  const value = new Date(Date.UTC(year, month - 1, day));
-  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
-}
 
 // Decides what an Import does with each file found under the source folder:
 // the first file (in path order, so every run agrees) for each Day becomes that

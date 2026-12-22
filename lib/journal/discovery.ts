@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { count, eq, inArray } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { dataDir, db } from "@/lib/db";
 import { entries } from "@/lib/db/schema";
 import { entryFileDate, preferredEntryFile, type EntryFileCandidate } from "@/lib/entry-files";
 import { log } from "@/lib/log";
+import { reconcileEntries } from "./entry-index";
 
 type FoundEntryFile = EntryFileCandidate & { updatedAt: string };
 
@@ -48,28 +49,10 @@ export function scanDataDirectory({ skip }: { skip?: string } = {}) {
 // moves to another dated file if one exists and otherwise leaves the index; its
 // revisions are kept by date and return if the Entry does.
 export function reindexEntries(options: { skip?: string } = {}) {
-  const found = scanDataDirectory(options);
-  let added = 0;
-  let removed = 0;
-  db().transaction((transaction) => {
-    const indexed = new Map(transaction.select().from(entries).all().map((row) => [row.date, row]));
-    for (const [date, candidates] of found) {
-      const current = indexed.get(date);
-      if (current && fs.existsSync(current.path)) continue;
-      const { path: file, updatedAt } = preferredEntryFile(candidates)!;
-      transaction.insert(entries).values({ date, path: file, updatedAt }).onConflictDoUpdate({
-        target: entries.date,
-        set: { path: file, updatedAt },
-      }).run();
-      if (!current) added += 1;
-    }
-    const stale = [...indexed.values()].filter((row) => !found.has(row.date) && !fs.existsSync(row.path)).map((row) => row.date);
-    for (let index = 0; index < stale.length; index += 500) {
-      transaction.delete(entries).where(inArray(entries.date, stale.slice(index, index + 500))).run();
-    }
-    removed = stale.length;
-  });
-  return { added, removed };
+  return reconcileEntries(new Map([...scanDataDirectory(options)].map(([date, candidates]) => {
+    const { path: file, updatedAt } = preferredEntryFile(candidates)!;
+    return [date, { path: file, updatedAt }];
+  })));
 }
 
 // Dated Markdown files in the data directory for Days that have no Entry.

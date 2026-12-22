@@ -33,5 +33,9 @@ export const EMPTY_ENTRY: Entry = {
   template: "",
 };
 
+// A copy that came with a refused save: text in a file that is at this Day's
+// place on disk but was never brought into the journal.
+export const isLooseFile = (entry: Entry) => !entry.exists && entry.content !== "";
+
 // Same answer as the server for the same content, so the calendar agrees online and off.
 export const entryOwnWords = (entry: Entry, content: string) => ownWordCount(content, entry.startingTemplate ?? entry.template);

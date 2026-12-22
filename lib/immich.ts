@@ -1,5 +1,5 @@
 import type { DayProvider, PhotoLocation } from './day-activity-types';
-import { shiftDate } from './iso-date.ts';
+import { isRealDate, shiftDate } from './iso-date.ts';
 import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -178,11 +178,11 @@ async function loadPhotosOnThisDay(date: string) {
   const [yearText, month, day] = date.split('-');
   const year = Number(yearText);
   const candidates = await yearsWithPhotosInMonth(month, year);
-  // February 29 only exists in leap years; shiftDate rejects it elsewhere.
+  // February 29 only exists in leap years; isRealDate rejects it elsewhere.
   const dates = candidates
     .sort((left, right) => right - left)
     .map((candidate) => `${String(candidate).padStart(4, '0')}-${month}-${day}`)
-    .filter((candidate) => shiftDate(candidate, 0) === candidate);
+    .filter((candidate) => isRealDate(candidate));
 
   const years: ImmichYearPhotos[] = [];
   for (let index = 0; index < dates.length; index += ON_THIS_DAY_CONCURRENCY) {
@@ -194,7 +194,7 @@ async function loadPhotosOnThisDay(date: string) {
 }
 
 export function photosOnThisDay(date: string) {
-  if (shiftDate(date, 0) !== date) throw new Error('A valid date is required.');
+  if (!isRealDate(date)) throw new Error('A valid date is required.');
   const now = Date.now();
   for (const [key, cached] of onThisDayCache) if (cached.expires <= now) onThisDayCache.delete(key);
   const cached = onThisDayCache.get(date);

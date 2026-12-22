@@ -26,7 +26,8 @@ import { cleanSchedule, validTimezone } from "../../lib/notifications/validation
 import { attachmentFileUrl, attachmentMarkdown, attachmentPathFromUrl, attachmentReferencesInMarkdown, normalizeAttachmentPath } from "../../lib/attachment-links.ts";
 import { entryNeedsContentIndex } from "../../lib/content-index-state.ts";
 import { entryFileDate, preferredEntryFile } from "../../lib/entry-files.ts";
-import { isRealDate, planImport } from "../../lib/entry-import.ts";
+import { planImport } from "../../lib/entry-import.ts";
+import { isRealDate } from "../../lib/iso-date.ts";
 import { clearLoginFailures, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, loginClient, loginRetryAfter, recordLoginFailure } from "../../lib/login-throttle.ts";
 import { writeFileAtomic } from "../../lib/atomic-file.ts";
 import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken } from "../../lib/session-token.ts";

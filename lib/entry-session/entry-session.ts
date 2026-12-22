@@ -1,7 +1,7 @@
 import { OFFLINE_RESPONSE_HEADER } from "../offline-contract.ts";
 import { storedMarkdown } from "../stored-markdown.ts";
 import { createDeviceCache, type DeviceCache, type KeyValueStorage } from "./device-cache.ts";
-import { EMPTY_ENTRY, entryOwnWords, type CachedEntry, type Entry, type SaveState, type Unanswered } from "./types.ts";
+import { EMPTY_ENTRY, entryOwnWords, isLooseFile, type CachedEntry, type Entry, type SaveState, type Unanswered } from "./types.ts";
 
 // How long typing must pause before autosave sends the Entry.
 export const AUTOSAVE_DELAY_MS = 850;
@@ -238,7 +238,9 @@ export function createEntrySession(options: EntrySessionOptions) {
     // earlier save from here whose answer was lost. Neither is a change made
     // elsewhere, so the writing only has to be sent.
     const base = cached?.version ?? state.entry.version ?? "";
-    if (remote.version === base) { patch({ conflict: null }); return; }
+    // A file that is not an Entry is only ever seen in a refused save, so reading
+    // the Day again says nothing about whether that choice was made.
+    if (remote.version === base) { if (state.conflict && !isLooseFile(state.conflict)) patch({ conflict: null }); return; }
     if (isOwnSave(cached, remote)) {
       if (cached) cache.write(date, { ...cached, version: remote.version }, cached.pending);
       patch({ entry: { ...state.entry, version: remote.version }, conflict: null });
@@ -575,6 +577,9 @@ export function createEntrySession(options: EntrySessionOptions) {
       disarmAutosave();
       cache.write(state.date, remote, false);
       patch({ entry: remote, pending: false, conflict: null });
+      // The Day has no Entry yet, only a file with this text. Saving it unchanged
+      // makes it one.
+      if (isLooseFile(remote)) void persist(state.date, remote.content, remote);
     },
 
     refreshRemote,
