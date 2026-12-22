@@ -5,6 +5,7 @@ import {
   CONTEXT_WIDGET_IDS,
   DEFAULT_WIDGET_LAYOUT,
   NAVIGATION_WIDGET_IDS,
+  PROVIDER_WIDGET_IDS,
   WIDGET_IDS,
   contextGroupMembers,
   normalizeWidgetLayout,
@@ -156,7 +157,7 @@ test("reads and reorders one context group without moving the other", () => {
   );
 });
 
-const NO_DATA = { references: false, immich: false, github: false, randomMemory: false, onThisDayPhotos: false };
+const NO_DATA = { references: false, randomMemory: false, onThisDayPhotos: false, providers: [] };
 
 test("fetches no Widget data until the layout is known", () => {
   assert.deepEqual(widgetDataNeeds(null), NO_DATA);
@@ -165,10 +166,9 @@ test("fetches no Widget data until the layout is known", () => {
 test("fetches the data of every shown Widget", () => {
   assert.deepEqual(widgetDataNeeds(DEFAULT_WIDGET_LAYOUT), {
     references: true,
-    immich: true,
-    github: true,
     randomMemory: true,
     onThisDayPhotos: true,
+    providers: [...PROVIDER_WIDGET_IDS],
   });
 });
 
@@ -180,10 +180,9 @@ test("a hidden Widget does not fetch its data", () => {
   // The editor's # and @ suggestions need Tags and People even when neither Widget is shown.
   assert.equal(hide("tags").references, true);
   assert.equal(hide("tags", "people").references, true);
-  assert.equal(hide("immich").immich, false);
-  assert.equal(hide("immich").github, true);
-  assert.equal(hide("github").github, false);
-  assert.equal(hide("github").immich, true);
+  // Hiding one Provider's Widget asks for all the others.
+  for (const id of PROVIDER_WIDGET_IDS) assert.deepEqual(hide(id).providers, PROVIDER_WIDGET_IDS.filter((other) => other !== id));
+  assert.deepEqual(hide("random").providers, [...PROVIDER_WIDGET_IDS]);
   assert.deepEqual(hide(...WIDGET_IDS), { ...NO_DATA, references: true });
 });
 

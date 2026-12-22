@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import type { ReferenceSummary } from "@/components/widgets/types";
 
-// `enabled` is false while neither the Tags nor the People Widget is shown: nothing is fetched then.
+// `enabled` is false until the settings have loaded: nothing is fetched then.
 export function useJournalReferences(enabled: boolean) {
   const [tags, setTags] = useState<ReferenceSummary[]>([]);
   const [people, setPeople] = useState<ReferenceSummary[]>([]);

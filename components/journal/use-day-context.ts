@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import type { DayActivity, DayPhoto } from "@/lib/day-activity-types";
 import { fromIso } from "@/components/widgets/date-utils";
 
-// Only visible Activity Widgets request their Providers.
-export function useDayContext(selected: string, { immich, github }: { immich: boolean; github: boolean }) {
+// The Activity of the Providers asked for, which are those with a visible Widget.
+export function useDayContext(selected: string, providers: readonly string[]) {
+  // The list is rebuilt on every render; only a different set fetches again.
+  const requested = providers.join(",");
   const [activities, setActivities] = useState<DayActivity[]>([]);
   const [photos, setPhotos] = useState<DayPhoto[]>([]);
 
@@ -13,7 +15,7 @@ export function useDayContext(selected: string, { immich, github }: { immich: bo
     const controller = new AbortController();
     setActivities([]);
     setPhotos([]);
-    if ((!immich && !github) || !navigator.onLine) return () => controller.abort();
+    if (!requested || !navigator.onLine) return () => controller.abort();
     const selectedDate = fromIso(selected);
     const nextDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() + 1);
     const params = new URLSearchParams({
@@ -21,8 +23,7 @@ export function useDayContext(selected: string, { immich, github }: { immich: bo
       utcOffset: String(selectedDate.getTimezoneOffset()),
       nextUtcOffset: String(nextDate.getTimezoneOffset()),
     });
-    if (immich) params.append("provider", "immich");
-    if (github) params.append("provider", "github");
+    for (const provider of requested.split(",")) params.append("provider", provider);
     fetch(`/api/activity?${params}`, { cache: "no-store", signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((result) => {
@@ -34,7 +35,7 @@ export function useDayContext(selected: string, { immich, github }: { immich: bo
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [immich, github, selected]);
+  }, [requested, selected]);
 
   return { activities, photos };
 }
