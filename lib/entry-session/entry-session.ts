@@ -6,16 +6,27 @@ import { EMPTY_ENTRY, entryOwnWords, type CachedEntry, type Entry, type SaveStat
 // How long typing must pause before autosave sends the Entry.
 export const AUTOSAVE_DELAY_MS = 850;
 
+// How long to wait before a save that failed is sent again; the last one repeats.
+export const RETRY_DELAYS_MS = [10_000, 20_000, 40_000, 60_000];
+
+// How often the open Entry is compared with the server's copy, for when the
+// change stream is down.
+export const REFRESH_INTERVAL_MS = 30_000;
+
 // Browsers refuse keepalive bodies over 64 KiB; the device copy covers those.
-const KEEPALIVE_LIMIT = 60_000;
+const KEEPALIVE_LIMIT_BYTES = 60_000;
 
 export type EntrySessionState = {
   // The Day that is open.
   date: string;
   entry: Entry;
+  // What to call the facts below in one word. Derived from them, never set.
   saveState: SaveState;
-  // Writing the Owner made since this Entry was opened or last saved.
+  // This Entry holds writing the server has not confirmed.
   pending: boolean;
+  // Pending writing this device could not keep, because its storage is full. It
+  // is lost if the page closes before a save succeeds.
+  deviceFull: boolean;
   // The server's copy when it changed somewhere else while this device holds
   // unsaved writing. Nothing is overwritten until the Owner chooses.
   conflict: Entry | null;
@@ -32,6 +43,13 @@ export type Clock = {
   clearTimeout(handle: unknown): void;
 };
 
+// The server's live change stream. Returns how to stop listening.
+export type WatchChanges = (handlers: {
+  // The stream opened, possibly after a gap in which changes went unheard.
+  connected: () => void;
+  changed: (date: string) => void;
+}) => () => void;
+
 export type EntrySessionOptions = {
   // The Day to start on.
   date: string;
@@ -44,6 +62,12 @@ export type EntrySessionOptions = {
   clearOfflineCopies?: () => Promise<void>;
   // Told when a Day's own-word count changes because of a save, so the calendar can show it.
   onDayWords?: (date: string, words: number) => void;
+  // Whether the Owner can see the page; a hidden one is not refreshed.
+  isVisible?: () => boolean;
+  watchChanges?: WatchChanges;
+  // Told when any Entry may have changed, on this device or another, so lists
+  // drawn from all of them can refresh.
+  onJournalChange?: () => void;
 };
 
 export type SignOutOptions = {
@@ -73,9 +97,10 @@ function isOwnSave(cached: CachedEntry | null, remote: Entry) {
 
 // The one place that decides whether the open Entry is safely in the journal:
 // the device cache, the per-Day save queue, the base-version / Conflict
-// protocol, the rule for applying changes made elsewhere, connectivity, and
-// every trigger that sends writing (autosave pause, manual save, page hide,
-// leaving a Day, reconnecting). The screen reads `getState()` and calls intents.
+// protocol, the rule for applying changes made elsewhere and when to look for
+// them, connectivity, and every trigger that sends writing (autosave pause,
+// manual save, page hide, leaving a Day, reconnecting, trying a failed save
+// again). The screen reads `getState()` and calls intents.
 export function createEntrySession(options: EntrySessionOptions) {
   const { fetch: request, isOnline, storage } = options;
   const clock = options.clock ?? defaultClock;
@@ -87,6 +112,7 @@ export function createEntrySession(options: EntrySessionOptions) {
     entry: EMPTY_ENTRY,
     saveState: "saved",
     pending: false,
+    deviceFull: false,
     conflict: null,
     loading: true,
     online: true,
@@ -100,8 +126,14 @@ export function createEntrySession(options: EntrySessionOptions) {
   // been superseded, or replaced by choosing the server's copy, is skipped.
   const latestSave = new Map<string, string>();
   const savesInFlight = new Map<string, Promise<boolean>>();
-  // What the server held when the open Entry was last compared with it.
-  let serverContent: string | null = null;
+  // Saves that failed without an answer from the server, by Day, waiting to be
+  // sent again. A refused save is not here: it needs a sign-in or a choice.
+  const failed = new Set<string>();
+  let retryTimer: unknown = null;
+  let retries = 0;
+  let disposed = false;
+  let refreshTimer: unknown = null;
+  let stopWatching: (() => void) | null = null;
   // Counts saves sent for the open Entry, so a refresh can tell that one began
   // while it was waiting for its answer.
   let savesSent = 0;
@@ -109,9 +141,28 @@ export function createEntrySession(options: EntrySessionOptions) {
   let loadCount = 0;
   let loadController: AbortController | null = null;
   let opened = false;
+  // The Owner has typed in the open Day since it was opened.
+  let typed = false;
+
+  const beingSent = (date: string, content: string) => savesInFlight.has(date) && latestSave.get(date) === content;
+
+  function describe({ date, entry, pending, deviceFull, signedOut }: EntrySessionState): SaveState {
+    if (!pending) return "saved";
+    if (isOnline() && beingSent(date, entry.content)) return "saving";
+    if (deviceFull) return "unsaved";
+    if (signedOut) return "signed-out";
+    // Only writing the device holds can be called saved there. With autosave off
+    // that is what the Owner last asked to save, not what was typed since.
+    if (isOnline() && !failed.has(date)) return "unsaved";
+    const kept = cache.read(date);
+    return kept?.pending && kept.content === entry.content ? "offline" : "unsaved";
+  }
 
   function patch(change: Partial<EntrySessionState>) {
-    state = { ...state, ...change };
+    const next = { ...state, ...change };
+    next.deviceFull = next.pending && cache.inMemoryOnly(next.date);
+    next.saveState = describe(next);
+    state = next;
     listeners.forEach((listener) => listener());
   }
 
@@ -128,7 +179,7 @@ export function createEntrySession(options: EntrySessionOptions) {
     if (!autosaveOn() || !state.pending || state.conflict) return;
     autosaveTimer = clock.setTimeout(() => {
       autosaveTimer = null;
-      if (autosaveOn() && state.pending && !state.conflict) void persist(state.date, state.entry.content, state.entry);
+      if (autosaveOn() && state.pending && !state.conflict && !beingSent(state.date, state.entry.content)) void persist(state.date, state.entry.content, state.entry);
     }, autosaveDelay);
   }
 
@@ -137,28 +188,63 @@ export function createEntrySession(options: EntrySessionOptions) {
     patch({ conflict: remote });
   }
 
+  function disarmRetry() {
+    if (retryTimer !== null) clock.clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  function saveFailed(date: string) {
+    failed.add(date);
+    if (retryTimer !== null || disposed) return;
+    retryTimer = clock.setTimeout(() => { retryTimer = null; void retryFailed(); }, RETRY_DELAYS_MS[Math.min(retries, RETRY_DELAYS_MS.length - 1)]);
+    retries += 1;
+  }
+
+  // Sends failed saves again. Offline there is no point; reconnecting sends them.
+  async function retryFailed() {
+    disarmRetry();
+    if (!isOnline()) return;
+    for (const date of [...failed]) {
+      const cached = cache.read(date);
+      if (!cached?.pending || (date === state.date && state.conflict)) failed.delete(date);
+      else if (!savesInFlight.has(date)) await persist(date, cached.content, cached);
+    }
+  }
+
   // Applies the server's copy of the open Day when it is safe to.
   function applyRemote(date: string, remote: Entry) {
-    if (date !== state.date || (serverContent !== null && storedMarkdown(remote.content) === storedMarkdown(serverContent))) return;
-    serverContent = remote.content;
+    if (date !== state.date) return;
+    const cached = cache.read(date);
     // A remote copy that already matches the open entry only carries fresh
-    // metadata. Entries are stored with a trailing newline the editor buffer lacks
-    // while the cursor sits at the end of the last line, so re-reading an entry the
-    // user just saved looks like a change here without differing on screen, and
-    // handing that text back to the editor would move the cursor.
+    // details, and proves the writing arrived. Entries are stored with a trailing
+    // newline the editor buffer lacks while the cursor sits at the end of the last
+    // line, so re-reading an entry the user just saved looks like a change here
+    // without differing on screen, and handing that text back to the editor would
+    // move the cursor.
     if (storedMarkdown(remote.content) === storedMarkdown(state.entry.content)) {
-      // The text matches, but the next save must build on the server's copy of it.
-      const cached = cache.read(date);
+      const entry = { ...remote, content: state.entry.content };
+      failed.delete(date);
+      disarmAutosave();
+      cache.write(date, entry, false);
+      patch({ entry, pending: false, conflict: null });
+      return;
+    }
+    if (!state.pending) {
+      cache.write(date, remote, false);
+      patch({ entry: remote });
+      return;
+    }
+    // The server still holds the copy this writing was made on top of, or an
+    // earlier save from here whose answer was lost. Neither is a change made
+    // elsewhere, so the writing only has to be sent.
+    const base = cached?.version ?? state.entry.version ?? "";
+    if (remote.version === base) { patch({ conflict: null }); return; }
+    if (isOwnSave(cached, remote)) {
       if (cached) cache.write(date, { ...cached, version: remote.version }, cached.pending);
-      patch({ entry: { ...remote, content: state.entry.content } });
+      patch({ entry: { ...state.entry, version: remote.version }, conflict: null });
       return;
     }
-    if (state.pending || ["saving", "unsaved", "offline", "signed-out"].includes(state.saveState)) {
-      showConflict(remote);
-      return;
-    }
-    cache.write(date, remote, false);
-    patch({ entry: remote, saveState: "saved" });
+    showConflict(remote);
   }
 
   async function refreshRemote() {
@@ -178,10 +264,13 @@ export function createEntrySession(options: EntrySessionOptions) {
       // writing with an older copy of itself.
       if (response.status === 401) patch({ signedOut: true });
       if (!response.ok || response.headers.has(OFFLINE_RESPONSE_HEADER)) return;
+      const signedBackIn = state.signedOut;
       patch({ signedOut: false });
       const remote: Entry = await response.json();
-      if (savesSent !== sentBefore || savesInFlight.has(date)) return;
-      applyRemote(date, remote);
+      if (savesSent === sentBefore && !savesInFlight.has(date)) applyRemote(date, remote);
+      // The server answers again, so what could not be sent can go now.
+      if (signedBackIn) void syncPending();
+      else if (failed.size) void retryFailed();
     } catch {
       // Regular offline handling owns the connection state.
     }
@@ -193,12 +282,7 @@ export function createEntrySession(options: EntrySessionOptions) {
     // one; choosing the server's copy also replaces it. Either way this content is
     // no longer what should be written.
     if (latestSave.get(date) !== content) return false;
-    // Background syncs save other days too; only the open entry describes what the
-    // server holds for the entry this comparison protects.
-    if (date === state.date) {
-      serverContent = content;
-      savesSent += 1;
-    }
+    if (date === state.date) savesSent += 1;
     try {
       let response: Response;
       let remote: Entry | undefined;
@@ -213,7 +297,7 @@ export function createEntrySession(options: EntrySessionOptions) {
           headers: { "Content-Type": "application/json" },
           body,
           // Lets a save started as the page closes finish after it is gone.
-          keepalive: body.length < KEEPALIVE_LIMIT,
+          keepalive: new TextEncoder().encode(body).length < KEEPALIVE_LIMIT_BYTES,
         });
         if (response.status !== 409) break;
         remote = (await response.json()).entry as Entry | undefined;
@@ -225,21 +309,21 @@ export function createEntrySession(options: EntrySessionOptions) {
         if (cached) cache.write(date, { ...cached, version: remote.version }, cached.pending);
       }
       if (response.status === 401) {
-        patch({ signedOut: true, ...(date === state.date ? { saveState: "signed-out" as const } : {}) });
+        failed.delete(date);
+        patch({ signedOut: true });
         return false;
       }
       if (response.status === 409) {
         // Someone else wrote this day since this copy was opened. The local writing
         // stays pending until the user chooses; a day that is not open asks when
         // it is opened next.
-        if (date === state.date && remote) {
-          serverContent = remote.content;
-          patch({ saveState: "unsaved" });
-          showConflict(remote);
-        }
+        failed.delete(date);
+        if (date === state.date && remote) showConflict(remote);
         return false;
       }
       if (!response.ok) throw new Error("Save failed");
+      failed.delete(date);
+      retries = 0;
       patch({ signedOut: false });
       const { version } = await response.json() as { version?: string };
       // Writing that arrived while the request was in flight is still pending,
@@ -251,12 +335,12 @@ export function createEntrySession(options: EntrySessionOptions) {
         patch({ entry: { ...state.entry, exists: true, version }, conflict: null });
         // Keystrokes made while the request was in flight are still unsaved, and
         // clearing the flag for them would drop them from the next autosave.
-        if (state.entry.content === content) patch({ saveState: "saved", pending: false });
+        if (state.entry.content === content) patch({ pending: false });
         else armAutosave();
       }
       return true;
     } catch {
-      if (date === state.date) patch({ saveState: "offline" });
+      saveFailed(date);
       return false;
     }
   }
@@ -264,26 +348,25 @@ export function createEntrySession(options: EntrySessionOptions) {
   function persist(date: string, content: string, current: Entry) {
     cache.writePending(date, current, content);
     latestSave.set(date, content);
-    // A save started on one day can outlive it, and a response that arrives after
-    // navigating away describes a day nobody is looking at.
-    if (date === state.date) patch({ saveState: isOnline() ? "saving" : "offline" });
     options.onDayWords?.(date, entryOwnWords(current, content));
     const queued = savesInFlight.get(date) ?? Promise.resolve(true);
-    const save = queued.then(() => send(date, content));
+    const save: Promise<boolean> = queued.then(async () => {
+      const sent = await send(date, content);
+      if (savesInFlight.get(date) === save) savesInFlight.delete(date);
+      // The label says "saving" for as long as the save is in the queue.
+      patch({});
+      return sent;
+    });
     savesInFlight.set(date, save);
-    void save.finally(() => { if (savesInFlight.get(date) === save) savesInFlight.delete(date); });
+    patch(date === state.date && state.entry.content === content ? { pending: true } : {});
     return save;
   }
 
   async function load(date: string, id: number, signal: AbortSignal) {
-    const cached = cache.read(date);
     try {
       const response = await request(`/api/entries?date=${date}`, { signal });
       if (id !== loadCount) return;
-      if (response.status === 401) {
-        patch({ signedOut: true });
-        if (cached?.pending) patch({ saveState: "signed-out" });
-      }
+      if (response.status === 401) patch({ signedOut: true });
       if (!response.ok) return;
       // An offline copy still opens the day, but nothing about it describes what
       // the server holds, so later comparisons must not be measured against it.
@@ -291,18 +374,17 @@ export function createEntrySession(options: EntrySessionOptions) {
       if (!offline) patch({ signedOut: false });
       const remote: Entry = await response.json();
       if (id !== loadCount) return;
-      if (!offline) serverContent = remote.content;
       const pending = cache.read(date);
       // Writing can begin before the day finishes loading, and those keystrokes
       // are the newest copy of the entry: the fetch answers a question asked
       // before they existed.
-      const typed = state.pending ? state.entry.content : null;
+      const typing = typed ? state.entry.content : null;
       // A save that succeeded leaves the newest text cached locally with nothing
       // pending, and it never refreshes what the service worker stored. An offline
       // copy therefore describes a visit no later than the local one, so the local
       // entry is kept whether or not it still has writing waiting to be sent.
-      const localContent = typed ?? (pending && (pending.pending || offline) ? pending.content : null);
-      const localExists = typed === null ? pending?.exists : state.entry.exists;
+      const localContent = typing ?? (pending && (pending.pending || offline) ? pending.content : null);
+      const localExists = typing === null ? pending?.exists : state.entry.exists;
       // Local writing keeps the version it was written on top of, not the one just
       // fetched, or a newer server copy would pass for the one it replaces.
       // A save sent just before the page closed may have landed unanswered, in
@@ -310,19 +392,25 @@ export function createEntrySession(options: EntrySessionOptions) {
       const ownSave = !offline && isOwnSave(pending, remote);
       // A save already on its way still needs that proof when its answer comes.
       const unanswered = ownSave && !savesInFlight.has(date) ? ANSWERED : { sent: pending?.sent, sentEarlier: pending?.sentEarlier };
-      const localVersion = ownSave ? remote.version : typed === null ? pending?.version : state.entry.version;
-      const unsaved = typed !== null || Boolean(pending?.pending);
+      const localVersion = ownSave ? remote.version : typing === null ? pending?.version : state.entry.version;
+      // Local writing the server already holds has arrived, however that was missed.
+      const arrived = !offline && localContent !== null && storedMarkdown(localContent) === storedMarkdown(remote.content);
+      const unsaved = !arrived && (typing !== null || Boolean(pending?.pending));
       const next = localContent === null
         ? remote
-        : { ...remote, content: localContent, version: localVersion, ...unanswered, exists: Boolean(localContent.trim()) || localExists || remote.exists };
+        : { ...remote, content: localContent, version: arrived ? remote.version : localVersion, ...unanswered, exists: Boolean(localContent.trim()) || localExists || remote.exists };
       cache.write(date, next, unsaved);
-      patch({ entry: next, saveState: offline ? "offline" : unsaved ? "unsaved" : "saved" });
+      patch({ entry: next, pending: unsaved });
+      if (!unsaved) return;
+      if (offline) { saveFailed(date); return; }
       // Writing waiting here was based on an older copy than the server now holds,
       // so sending it would replace writing made elsewhere: ask first.
-      if (!offline && unsaved && localContent !== null && (localVersion ?? "") !== remote.version
-        && storedMarkdown(localContent) !== storedMarkdown(remote.content)) showConflict(remote);
+      if ((localVersion ?? "") !== remote.version) showConflict(remote);
+      // Pending from an earlier visit; writing typed just now has its own pause.
+      else if (typing === null && !savesInFlight.has(date)) void persist(date, next.content, next);
     } catch {
-      if (id === loadCount && !cached) patch({ saveState: "offline" });
+      // The device's copy, or an empty page, stays open.
+      if (id === loadCount && cache.read(date)?.pending) saveFailed(date);
     } finally {
       if (id === loadCount) patch({ loading: false });
     }
@@ -333,7 +421,8 @@ export function createEntrySession(options: EntrySessionOptions) {
   async function syncPending() {
     for (const date of cache.pendingDates()) {
       const cached = cache.read(date);
-      if (!cached?.pending) continue;
+      // Only the Owner can settle a Conflict; sending would just be refused again.
+      if (!cached?.pending || (date === state.date && state.conflict)) continue;
       await persist(date, cached.content, cached);
     }
     patch({ syncRevision: state.syncRevision + 1 });
@@ -356,8 +445,32 @@ export function createEntrySession(options: EntrySessionOptions) {
     // With autosave off, writing is only sent when the Owner saves, so it is not
     // queued for the next sync either; leaving the page asks first instead.
     if (autosaveOn()) cache.writePending(state.date, entry, content);
-    patch({ entry, pending: true, saveState: "unsaved" });
+    typed = true;
+    patch({ entry, pending: true });
     armAutosave();
+  }
+
+  // Looks for changes made elsewhere, when someone is there to see them.
+  function lookAgain() {
+    if (options.isVisible && !options.isVisible()) return;
+    void refreshRemote();
+    options.onJournalChange?.();
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer !== null) clock.clearTimeout(refreshTimer);
+    refreshTimer = clock.setTimeout(() => { lookAgain(); scheduleRefresh(); }, REFRESH_INTERVAL_MS);
+  }
+
+  function watch() {
+    stopWatching?.();
+    stopWatching = isOnline() && options.watchChanges ? options.watchChanges({
+      connected: () => { void refreshRemote(); },
+      changed: (date) => {
+        options.onJournalChange?.();
+        if (date === state.date) void refreshRemote();
+      },
+    }) : null;
   }
 
   return {
@@ -369,13 +482,25 @@ export function createEntrySession(options: EntrySessionOptions) {
     // What this device keeps; the calendar reads Pending writing from it.
     cache,
 
-    // Learns the connection and sends what a previous visit left Pending.
+    // Learns the connection, sends what a previous visit left Pending, and
+    // starts listening for changes made elsewhere.
     start() {
+      disposed = false;
       patch({ online: isOnline() });
       if (isOnline()) void syncPending();
+      watch();
+      scheduleRefresh();
     },
-    // Stops timers when the screen goes away.
-    dispose: disarmAutosave,
+    // Stops timers and listening when the screen goes away.
+    dispose() {
+      disposed = true;
+      disarmAutosave();
+      disarmRetry();
+      if (refreshTimer !== null) clock.clearTimeout(refreshTimer);
+      refreshTimer = null;
+      stopWatching?.();
+      stopWatching = null;
+    },
 
     // The autosave setting once known; until then autosave is on, as on the server.
     setAutoSave(value: boolean | undefined) {
@@ -419,13 +544,12 @@ export function createEntrySession(options: EntrySessionOptions) {
       loadController?.abort();
       loadController = new AbortController();
       const id = ++loadCount;
-      serverContent = null;
+      typed = false;
       const cached = cache.read(date);
       patch({
         date,
         entry: cached ?? EMPTY_ENTRY,
-        saveState: cached ? (cached.pending ? (isOnline() ? "unsaved" : "offline") : "saved") : "saved",
-        pending: false,
+        pending: Boolean(cached?.pending),
         conflict: null,
         loading: true,
       });
@@ -447,33 +571,37 @@ export function createEntrySession(options: EntrySessionOptions) {
       const remote = state.conflict;
       if (!remote) return;
       latestSave.delete(state.date);
+      failed.delete(state.date);
       disarmAutosave();
       cache.write(state.date, remote, false);
-      serverContent = remote.content;
-      patch({ entry: remote, pending: false, saveState: "saved", conflict: null });
+      patch({ entry: remote, pending: false, conflict: null });
     },
 
     refreshRemote,
     syncPending,
+    // The Owner came back to the page.
+    pageShown: lookAgain,
 
     // The browser reported it went online or offline.
     connectionChanged() {
-      if (isOnline()) {
-        patch({ online: true });
-        void syncPending();
-      } else {
-        patch({ online: false, saveState: state.saveState === "saved" ? state.saveState : "offline" });
-      }
+      patch({ online: isOnline() });
+      if (isOnline()) void syncPending();
+      watch();
     },
 
     // The page is being hidden; mobile browsers can end it without warning.
     pageHidden() {
       const { date, entry, pending, conflict } = state;
-      if (!pending || !autosaveOn() || conflict || latestSave.get(date) === entry.content) return;
+      if (!pending || !autosaveOn() || conflict || beingSent(date, entry.content)) return;
       void persist(date, entry.content, entry);
     },
-    // Whether closing the page should ask first: writing that only a manual save sends.
-    confirmsUnload: () => state.pending && !autosaveOn(),
+    // Whether closing the page should ask first: writing this device does not
+    // hold, because only a manual save sends it or because storage is full.
+    confirmsUnload() {
+      if (!state.pending) return false;
+      const kept = cache.read(state.date);
+      return state.deviceFull || !kept?.pending || kept.content !== state.entry.content;
+    },
 
     // Sends what is waiting, then ends the session and clears readable text from
     // this device. Resolves false when the Owner chose to stay signed in.
