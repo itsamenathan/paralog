@@ -8,7 +8,8 @@
 // something to show. Nothing here is real: names, places and prose are made up.
 import fs from "node:fs";
 import path from "node:path";
-import { closeDatabase } from "@/lib/db";
+import { sql } from "drizzle-orm";
+import { closeDatabase, db } from "@/lib/db";
 import { saveEntry, updateSettings } from "@/lib/journal";
 
 const TEMPLATE = "## Highlights\n\n## Gratitude\n\n";
@@ -156,10 +157,12 @@ function writeSampleImport(dir: string, today: Date) {
 }
 
 function main() {
-  // Saving flushes each Entry to disk so a crash cannot lose writing. This data
-  // can be regenerated, and hundreds of flushes were most of the seeding time.
+  // Saving flushes each Entry, and each commit, to disk so a crash cannot lose
+  // writing. This data can be regenerated, and those flushes were most of the
+  // seeding time.
   // Only this process is affected; the app still flushes.
   fs.fsyncSync = () => {};
+  db().run(sql`PRAGMA synchronous = OFF`);
   const today = new Date();
   updateSettings({ template: TEMPLATE });
 
