@@ -1,5 +1,29 @@
-const opening = /^---\r?\n/;
-const block = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+// Where the Entry properties at the top of an Entry start and end. This is the
+// one definition: word counts, search, Live Preview, property icons, the cursor
+// and Add location all ask here, so none can take properties for prose.
+
+// `---` alone on a line; editors and exports leave spaces after it, and a file
+// can begin with a byte order mark.
+const opening = /^\uFEFF?---[^\S\n]*$/;
+const closing = /^---[^\S\n]*$/;
+
+// The number of the line that closes the block, or 0 when there is none. Reads
+// lines one at a time, from 1, so an editor document need not be flattened.
+export function propertiesEndLine(lineCount: number, line: (number: number) => string) {
+  if (lineCount < 2 || !opening.test(line(1))) return 0;
+  for (let number = 2; number <= lineCount; number += 1) if (closing.test(line(number))) return number;
+  return 0;
+}
+
+// The lines between the markers, and the offset where the prose begins.
+export function propertyBlock(markdown: string) {
+  if (!markdown.startsWith("---") && !markdown.startsWith("\uFEFF---")) return null;
+  const lines = markdown.split("\n");
+  const end = propertiesEndLine(lines.length, (number) => lines[number - 1]);
+  if (!end) return null;
+  const block = lines.slice(0, end).join("\n");
+  return { lines: lines.slice(1, end - 1).map((line) => line.replace(/\r$/, "")), bodyFrom: Math.min(markdown.length, block.length + 1) };
+}
 
 function yamlLocationValue(location: string) {
   // Most reverse-geocoded labels are safe, readable YAML plain scalars. Quote
@@ -16,19 +40,18 @@ function yamlLocationValue(location: string) {
 }
 
 export function markdownBody(markdown: string) {
-  const match = markdown.match(block);
-  return match ? markdown.slice(match[0].length) : markdown;
+  return markdown.slice(propertyBlock(markdown)?.bodyFrom ?? 0);
 }
 
 export function setLocationFrontMatter(markdown: string, location: string) {
   const value = `location: ${yamlLocationValue(location)}`;
-  const match = markdown.match(block);
-  if (!match) {
-    if (opening.test(markdown)) throw new Error("The entry has an unclosed YAML front matter block.");
+  const block = propertyBlock(markdown);
+  if (!block) {
+    if (opening.test(markdown.split("\n", 1)[0])) throw new Error("The entry has an unclosed YAML front matter block.");
     return `---\n${value}\n---\n\n${markdown}`;
   }
 
-  const lines = match[1] ? match[1].split(/\r?\n/) : [];
+  const { lines } = block;
   const index = lines.findIndex((line) => /^location\s*:/.test(line));
   if (index === -1) lines.push(value);
   else {
@@ -37,5 +60,5 @@ export function setLocationFrontMatter(markdown: string, location: string) {
     lines.splice(index, end - index, value);
   }
   const updated = lines.join("\n");
-  return `---\n${updated}\n---\n${markdown.slice(match[0].length)}`;
+  return `---\n${updated}\n---\n${markdown.slice(block.bodyFrom)}`;
 }

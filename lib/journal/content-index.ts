@@ -9,7 +9,8 @@ import { frontMatterPropertyNames } from "@/lib/property-icons";
 
 // Raised whenever what is read from an Entry changes, so existing installs reindex.
 // 2: Entry properties. 3: Attachment links whose name has brackets or parentheses.
-export const ENTRY_CONTENT_INDEX_VERSION = 3;
+// 4: Entry properties whose `---` lines end in spaces.
+export const ENTRY_CONTENT_INDEX_VERSION = 4;
 
 export function indexEntryContent(date: string, entryPath: string, content: string, stat = fs.statSync(entryPath)) {
   const attachments = attachmentReferencesInMarkdown(content);

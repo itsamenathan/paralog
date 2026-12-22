@@ -14,7 +14,8 @@ import { addNonOverlappingPreviewRange } from "../lib/editor/live-preview/decora
 import { mapPointerAnchor } from "../lib/editor/live-preview/dom-position.ts";
 import { collectLivePreviewNodes, frontMatterEndLine } from "../lib/editor/live-preview/syntax.ts";
 import { moveLivePreviewVertically } from "../lib/editor/live-preview/vertical-motion.ts";
-import { markdownBody, setLocationFrontMatter } from "../lib/front-matter.ts";
+import { markdownBody, propertyBlock, setLocationFrontMatter } from "../lib/front-matter.ts";
+import { frontMatterPropertyNames } from "../lib/property-icons.ts";
 import { ownWordCount } from "../lib/own-words.ts";
 import { renderEntryPath, resolveEntryPath, validateSaveFormat } from "../lib/journal/path-format.ts";
 import { revisionChanges } from "../lib/journal/revision-diff.ts";
@@ -240,6 +241,45 @@ test("word counts exclude YAML front matter", () => {
   assert.equal(markdownBody(markdown), "\nOne two\nthree.");
   assert.equal(ownWordCount(markdown), 3);
   assert.equal(ownWordCount("---\nlocation: home\n---\n"), 0);
+});
+
+test("every reader agrees where the Entry properties end", () => {
+  // [Entry, properties, prose]; null properties means there is no block.
+  const cases = [
+    ["---\nmood: calm\n---\nBody", ["mood"], "Body"],
+    ["---\nmood: calm\n---  \nBody", ["mood"], "Body"],
+    ["---\t\nmood: calm\n---\nBody", ["mood"], "Body"],
+    ["---\r\nmood: calm\r\n--- \r\nBody", ["mood"], "Body"],
+    ["\uFEFF---\nmood: calm\n---\nBody", ["mood"], "Body"],
+    ["---\n---\nBody", [], "Body"],
+    ["---\n---\n", [], ""],
+    ["---\nmood: calm\n---", ["mood"], ""],
+    ["---\nnote: |\n  ---\nmood: calm\n---\nBody", ["note", "mood"], "Body"],
+    ["---\nmood: calm\n----\nBody", null],
+    ["---\nstill open", null],
+    ["--- not a marker\n---\nBody", null],
+    ["\n---\nmood: calm\n---\nBody", null],
+    ["---", null],
+    ["", null],
+  ];
+  for (const [entry, properties, prose = entry] of cases) {
+    const name = JSON.stringify(entry);
+    assert.equal(markdownBody(entry), prose, name);
+    assert.deepEqual(frontMatterPropertyNames(entry), properties ?? [], name);
+    assert.equal(propertyBlock(entry) !== null, properties !== null, name);
+    assert.equal(ownWordCount(entry), prose.trim() ? prose.trim().split(/\s+/).length : 0, name);
+    // Live Preview shows exactly the block, up to the line before the prose.
+    const state = EditorState.create({ doc: entry });
+    const end = frontMatterEndLine(state);
+    assert.equal(end > 0, properties !== null, name);
+    if (end) assert.equal(state.doc.sliceString(Math.min(state.doc.length, state.doc.line(end).to + 1)), prose.replaceAll("\r\n", "\n"), name);
+    // Add location puts one property into the block that is there, and leaves the prose alone.
+    if (properties) {
+      const located = setLocationFrontMatter(entry, "Oslo");
+      assert.deepEqual(frontMatterPropertyNames(located), [...properties, "location"], name);
+      assert.equal(markdownBody(located), prose, name);
+    }
+  }
 });
 
 test("location metadata is added and updated without replacing journal content", () => {
