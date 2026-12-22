@@ -11,7 +11,7 @@ import { ownWordCount } from "@/lib/own-words";
 import { storedMarkdown } from "@/lib/stored-markdown";
 import { currentEntryPath, indexedEntryPath } from "./paths";
 import { settings } from "./settings";
-import { indexEntryContent } from "./content-index";
+import { recordEntry } from "./entry-index";
 
 // An Entry as read from its recorded file, with the Template it is measured
 // against: the one recorded at its first save, or the current one for an Entry
@@ -75,7 +75,9 @@ export function getEntry(date: string) {
   return { date, content, exists, version, previousYears: memories.map((value) => value.date), memories, template: settings().template, startingTemplate: startingTemplateFor(date) };
 }
 
-export type SaveEntryResult = { saved: true; date: string; version: string } | { saved: false; conflict: true; date: string };
+export type SaveEntryResult = { saved: true; date: string; version: string }
+  // `current` is what the file holds, for the writer to choose between.
+  | { saved: false; conflict: true; date: string; current: { content: string; version: string } };
 
 // The one way an Entry is saved, for the editor, Import or anything else. A base
 // version names the copy the new content was written on top of. When the
@@ -83,12 +85,18 @@ export type SaveEntryResult = { saved: true; date: string; version: string } | {
 // the save is refused unless it would leave the file unchanged anyway. Saves
 // without a base version come from clients that predate the check. A save that
 // goes through publishes the change event, so every open copy of the Entry hears of it.
+//
+// A Day without an Entry can still have a file at its Save format location, put
+// there by hand. It is not an Entry, so nothing shows it, but it is not this
+// save's to overwrite either: the save is refused with the file's text, and only
+// one made on that version replaces it, keeping the old text as a Revision.
 export function saveEntry(date: string, content: string, baseVersion?: string): SaveEntryResult {
+  const isNew = indexedEntryPath(date) === null;
   const filePath = currentEntryPath(date);
   const previous = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : null;
   const stored = storedMarkdown(content);
   if (baseVersion !== undefined && baseVersion !== entryVersion(previous) && previous !== stored) {
-    return { saved: false, conflict: true, date };
+    return { saved: false, conflict: true, date, current: { content: previous ?? "", version: entryVersion(previous) } };
   }
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   if (previous !== null) {
@@ -100,14 +108,10 @@ export function saveEntry(date: string, content: string, baseVersion?: string): 
     }
   }
   writeFileAtomic(filePath, stored);
-  const updatedAt = new Date().toISOString();
   // The first save of an Entry records the Template in force at that moment, in
   // the index rather than the Markdown file. Later saves leave it alone, so
   // changing the Template setting never changes how an existing Entry counts.
-  const firstSave = previous === null;
-  const startingTemplate = firstSave ? { startingTemplate: settings().template } : {};
-  db().insert(entries).values({ date, path: filePath, updatedAt, ...startingTemplate }).onConflictDoUpdate({ target: entries.date, set: { path: filePath, updatedAt, ...startingTemplate } }).run();
-  indexEntryContent(date, filePath, content);
+  recordEntry({ date, path: filePath, content, startingTemplate: isNew ? settings().template : undefined });
   publishEntryChange(date);
   return { saved: true, date, version: entryVersion(stored) };
 }

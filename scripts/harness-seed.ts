@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { closeDatabase, db } from "@/lib/db";
-import { saveEntry, updateSettings } from "@/lib/journal";
+import { entryPath, saveEntry, updateSettings } from "@/lib/journal";
 
 const TEMPLATE = "## Highlights\n\n## Gratitude\n\n";
 const YEARS = 3;
@@ -193,6 +193,12 @@ function main() {
   const revised = iso(daysAgo(today, 2));
   saveEntry(revised, `## Highlights\n\nFirst draft, written in a hurry. @Theo\n\n## Gratitude\n\nA warm kitchen.\n`);
   saveEntry(revised, `## Highlights\n\nSecond draft: slower, and better. @Theo asked about the weekend. #family\n\n## Gratitude\n\nA warm kitchen and a quiet street.\n`);
+
+  // Tomorrow: a file placed by hand where that Day's Entry would go. The Day looks
+  // empty until something is typed, and then saving asks which text to keep.
+  const placed = entryPath(iso(daysAgo(today, -1)));
+  fs.mkdirSync(path.dirname(placed), { recursive: true });
+  fs.writeFileSync(placed, "Copied in from another app, never imported.\n");
 
   const sample = process.env.HARNESS_SAMPLE_IMPORT_DIR;
   if (sample) writeSampleImport(sample, today);

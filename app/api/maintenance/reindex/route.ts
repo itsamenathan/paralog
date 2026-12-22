@@ -1,6 +1,6 @@
 import { guard } from "@/lib/request";
 import { discoverAttachments } from "@/lib/journal/attachments";
-import { syncEntryContentIndex } from "@/lib/journal/content-index";
+import { rebuildEntryContent } from "@/lib/journal/entry-index";
 import { reindexEntries } from "@/lib/journal/discovery";
 
 export const POST = guard("api", () => {
@@ -8,7 +8,7 @@ export const POST = guard("api", () => {
   // An explicit reindex is one of the few times the data directory is scanned for dated files.
   const entryIndex = reindexEntries();
   const attachmentResult = discoverAttachments();
-  const entryResult = syncEntryContentIndex({ force: true });
+  const entryResult = rebuildEntryContent({ force: true });
   return Response.json({
     entriesAdded: entryIndex.added,
     entriesIndexed: entryResult.indexed,

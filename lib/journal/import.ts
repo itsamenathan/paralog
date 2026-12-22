@@ -1,11 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { dataDir, dbPath, db } from "@/lib/db";
-import { entries } from "@/lib/db/schema";
+import { dataDir, dbPath } from "@/lib/db";
 import { planImport, type ImportSkip } from "@/lib/entry-import";
-import { indexEntryContent } from "./content-index";
 import { hasIndexedEntry, prepareJournalIndex, scanDataDirectory } from "./discovery";
 import { saveEntry } from "./entries";
+import { recordEntry } from "./entry-index";
 import { resolveEntryPath } from "./path-format";
 import { DEFAULT_SAVE_FORMAT, settings } from "./settings";
 
@@ -84,8 +83,7 @@ export function importEntries(source: string, { dryRun = false }: { dryRun?: boo
         continue;
       }
       if (!dryRun) {
-        db().insert(entries).values({ date: item.date, path: target, updatedAt: fs.statSync(target).mtime.toISOString() }).onConflictDoNothing().run();
-        indexEntryContent(item.date, target, fs.readFileSync(target, "utf8"));
+        recordEntry({ date: item.date, path: target, content: fs.readFileSync(target, "utf8"), updatedAt: fs.statSync(target).mtime.toISOString() });
       }
       imported.push({ ...record, inPlace: true });
       continue;

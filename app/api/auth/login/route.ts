@@ -1,3 +1,4 @@
+import { publicRoute } from "@/lib/request";
 import { passwordConfigured, passwordMatches, signIn } from "@/lib/auth";
 import { requestIsSecure } from "@/lib/request-origin";
 import { clearLoginFailures, loginClient, loginRetryAfter, recordLoginFailure, type LoginThrottle } from "@/lib/login-throttle";
@@ -5,7 +6,7 @@ import { clearLoginFailures, loginClient, loginRetryAfter, recordLoginFailure, t
 const globalThrottle = globalThis as typeof globalThis & { paralogLoginThrottle?: LoginThrottle };
 const throttle = globalThrottle.paralogLoginThrottle ??= new Map();
 
-export async function POST(request: Request) {
+export const POST = publicRoute(async (request: Request) => {
   if (!passwordConfigured()) return Response.json({ error: "Set PARALOG_PASSWORD before using Paralog." }, { status: 503 });
   const client = loginClient(request.headers);
   const retryAfter = loginRetryAfter(throttle, client);
@@ -22,4 +23,4 @@ export async function POST(request: Request) {
   clearLoginFailures(throttle, client);
   await signIn(requestIsSecure(request));
   return Response.json({ ok: true });
-}
+});

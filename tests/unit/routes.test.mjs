@@ -1,107 +1,123 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { test } from "vite-plus/test";
+import { Hono } from "hono";
+import { afterAll, beforeAll, test } from "vite-plus/test";
 import { createGuard } from "../../lib/request/guard.ts";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+const COOKIE_PASSWORD = "correct horse";
+let tempRoot;
+let mounted;
+let app;
+let mountRoutes;
+let useDataDir;
+let cookie;
 
-// Routes that are reachable without a session because they are how a session starts.
-const PUBLIC_ROUTES = [
-  "app/api/auth/login/route.ts",
-  "app/api/auth/logout/route.ts",
-  "app/api/auth/oidc/callback/route.ts",
-  "app/api/auth/oidc/login/route.ts",
-];
+// The real app, answering in-process on a temporary journal.
+beforeAll(async () => {
+  process.chdir(root);
+  process.env.PARALOG_LOG_LEVEL = "silent";
+  process.env.PARALOG_PASSWORD = COOKIE_PASSWORD;
+  process.env.PARALOG_AUTH_SECRET = "routes-test";
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "paralog-routes-"));
+  ({ useDataDir } = await import("@/lib/db"));
+  useDataDir(tempRoot);
+  let createApp;
+  ({ createApp, mountRoutes } = await import("@/server/app"));
+  app = createApp(() => "<html><!--page-data--></html>");
+  mounted = mountRoutes(new Hono());
+  const login = await app.request("/api/auth/login", { method: "POST", body: JSON.stringify({ password: COOKIE_PASSWORD }) });
+  cookie = login.headers.get("set-cookie").split(";")[0];
+});
 
-const isRouteFile = (name) => /^route\.(?:[cm]?[jt]s|[jt]sx)$/.test(name);
+afterAll(() => {
+  useDataDir?.();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+});
 
-function routeFiles(dir = path.join(root, "app")) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return routeFiles(full);
-    return isRouteFile(entry.name) ? [path.relative(root, full).split(path.sep).join("/")] : [];
-  });
-}
+const signedInRequest = (url, init = {}) => app.request(url, { ...init, headers: { cookie, ...init.headers } });
+const address = (route) => route.replace("[...path]", "2026/01/photo.png").replace(/\[\w+\]/g, "1");
 
-// Every handler a route file exports, as written: `export function GET`, `export const GET = ...`, or `export { x as GET }`.
-function exportedHandlers(code) {
-  const handlers = [];
-  // A commented-out handler is not a handler, whichever way it is written.
-  const source = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
-  const methods = HTTP_METHODS.join("|");
-  for (const match of source.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${methods})\\b`, "g"))) handlers.push({ method: match[1], wrapped: false });
-  const guarded = (expression) => /^guard\(\s*["'](api|file|navigation)["']/.test(expression);
-  for (const match of source.matchAll(new RegExp(`export\\s+const\\s+(${methods})\\s*=\\s*([^\\n]*)`, "g"))) {
-    // `export const GET = respond;` is wrapped when `const respond = guard(...)` says so.
-    const alias = /^(\w+);?$/.exec(match[2].trim())?.[1];
-    const aliased = alias ? new RegExp(`\\bconst\\s+${alias}\\s*=\\s*([^\\n]*)`).exec(source)?.[1] : undefined;
-    handlers.push({ method: match[1], wrapped: guarded(match[2]) || (aliased !== undefined && guarded(aliased)) });
+test("every route is mounted, and only the sign-in routes are public", () => {
+  const files = fs.globSync("app/**/route.*", { cwd: root });
+  assert.ok(files.length > 25);
+  assert.deepEqual([...new Set(mounted.map(({ route }) => `app${route}/route.ts`))].sort(), files.sort());
+  assert.deepEqual(mounted.filter(({ access }) => access.access === "public").map(({ route, method }) => `${method} ${route}`).sort(), [
+    "GET /api/auth/oidc/callback",
+    "GET /api/auth/oidc/login",
+    "POST /api/auth/login",
+    "POST /api/auth/logout",
+  ]);
+});
+
+test("without a session every other route refuses, whatever it is sent", async () => {
+  for (const { route, method, access } of mounted) {
+    if (access.access === "public") continue;
+    const response = await app.request(address(route), { method, ...(method === "GET" || method === "HEAD" ? {} : { body: "{" }) });
+    assert.equal(response.status, access.kind === "navigation" ? 303 : 401, `${method} ${route}`);
   }
-  for (const match of source.matchAll(/export\s*\{([^}]*)\}/g)) {
-    for (const name of match[1].split(",")) {
-      const method = name.trim().split(/\s+as\s+/).pop();
-      if (HTTP_METHODS.includes(method)) handlers.push({ method, wrapped: false });
-    }
-  }
-  return handlers;
-}
-
-test("the route enumeration finds the routes and the public list is current", () => {
-  const routes = routeFiles();
-  assert.ok(routes.length > 25, `expected to find the app's routes, found ${routes.length}`);
-  for (const publicRoute of PUBLIC_ROUTES) assert.ok(routes.includes(publicRoute), `${publicRoute} is on the public list but is not a route`);
-  assert.ok(routes.includes("app/api/entries/route.ts"));
-  assert.ok(routes.includes("app/attachments/[...path]/route.ts"));
 });
 
-test("the handler scan tells wrapped handlers from bare ones", () => {
-  assert.deepEqual(exportedHandlers('export const GET = guard("api", async () => Response.json({}));'), [{ method: "GET", wrapped: true }]);
-  assert.deepEqual(exportedHandlers('export const GET = guard("file", respond);'), [{ method: "GET", wrapped: true }]);
-  assert.deepEqual(exportedHandlers("export async function GET() {}"), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers("export function POST() {}"), [{ method: "POST", wrapped: false }]);
-  assert.deepEqual(exportedHandlers("export const GET = respond;"), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers("const respond = async () => {};\nexport const GET = respond;"), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers("const respond = guard('file', handle);\nexport const GET = respond;\nexport const HEAD = respond;"), [{ method: "GET", wrapped: true }, { method: "HEAD", wrapped: true }]);
-  assert.deepEqual(exportedHandlers("export { respond as GET };"), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers('export const runtime = "nodejs";'), []);
+test("the server refuses to start with a handler that says nothing about who may call it", () => {
+  const mount = (module) => () => mountRoutes(new Hono(), { "../app/api/new/route.ts": module });
+  assert.throws(mount({ GET: () => Response.json({}) }), /GET in app\/api\/new\/route\.ts must be wrapped/);
+  assert.throws(mount({ GET: signedIn("api", () => Response.json({})), POST: async () => Response.json({}) }), /POST/);
+  assert.doesNotThrow(mount({ GET: signedIn("api", () => Response.json({})) }));
 });
 
-test("the handler scan ignores commented-out code", () => {
-  assert.deepEqual(exportedHandlers('// export const GET = guard("api", handle);\nexport async function GET() {}'), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers('/* export const GET = guard("api", handle); */\nexport async function GET() {}'), [{ method: "GET", wrapped: false }]);
-  assert.deepEqual(exportedHandlers('// export async function GET() {}\nexport const GET = guard("api", handle);'), [{ method: "GET", wrapped: true }]);
-  assert.deepEqual(exportedHandlers('// export const POST = guard("api", handle);'), []);
-});
-
-test("the route enumeration notices a route file of any extension", () => {
-  assert.equal(isRouteFile("route.ts"), true);
-  assert.equal(isRouteFile("route.tsx"), true);
-  assert.equal(isRouteFile("route.js"), true);
-  assert.equal(isRouteFile("route.mjs"), true);
-  assert.equal(isRouteFile("route.test.ts"), false);
-  assert.equal(isRouteFile("page.tsx"), false);
-});
-
-for (const route of routeFiles().filter((file) => !PUBLIC_ROUTES.includes(file))) {
-  test(`${route} wraps every handler in guard()`, () => {
-    const source = fs.readFileSync(path.join(root, route), "utf8");
-    assert.match(source, /from ["']@\/lib\/request["']/, "imports guard from @/lib/request");
-    const handlers = exportedHandlers(source);
-    assert.ok(handlers.length > 0, "exports at least one handler");
-    for (const handler of handlers) assert.ok(handler.wrapped, `${handler.method} must be exported as guard("api" | "file" | "navigation", ...)`);
-    assert.doesNotMatch(source, /isAuthenticated/, "does not repeat the sign-in check by hand");
+test("a fixed path wins over a parameter in the same place", async () => {
+  const answering = (name) => ({ GET: signedIn("api", () => new Response(name)) });
+  const routes = new Hono();
+  mountRoutes(routes, {
+    "../app/files/[...path]/route.ts": answering("rest"),
+    "../app/files/[id]/route.ts": answering("id"),
+    "../app/files/latest/route.ts": answering("latest"),
   });
-}
-
-test("the public routes do not use the guard, so the list cannot hide a guarded route", () => {
-  for (const route of PUBLIC_ROUTES) assert.doesNotMatch(fs.readFileSync(path.join(root, route), "utf8"), /guard\(/);
+  assert.equal(await (await routes.request("/files/latest")).text(), "latest");
+  assert.equal(await (await routes.request("/files/7")).text(), "id");
+  assert.equal(await (await routes.request("/files/7/8")).text(), "rest");
 });
 
-test("the entries route leaves publishing the change event to saveEntry, so a save is announced once", () => {
-  const source = fs.readFileSync(path.join(root, "app/api/entries/route.ts"), "utf8");
-  assert.doesNotMatch(source, /publishEntryChange|entry-events/);
+test("answers are compressed, except files, whose length the service worker has to read", async () => {
+  const body = "word ".repeat(1_000);
+  const routes = new Hono();
+  mountRoutes(routes, {
+    "../app/data/route.ts": { GET: signedIn("api", () => Response.json({ body })) },
+    "../app/photo/route.ts": { GET: signedIn("file", () => new Response(body, { headers: { "Content-Type": "text/plain", "Content-Length": String(body.length) } })) },
+  });
+  const headers = { "Accept-Encoding": "gzip" };
+  assert.equal((await routes.request("/data", { headers })).headers.get("content-encoding"), "gzip");
+  const photo = await routes.request("/photo", { headers });
+  assert.equal(photo.headers.get("content-encoding"), null);
+  assert.equal(photo.headers.get("content-length"), String(body.length));
+});
+
+test("saving an Entry answers bad input with 400, and announces a good save once", async () => {
+  const put = (date, body) => signedInRequest(`/api/entries?date=${date}`, { method: "PUT", body });
+  for (const body of ["{", "null", "[]", '{"content":5}', '{"content":"a","baseVersion":1}']) assert.equal((await put("2026-01-02", body)).status, 400, body);
+  assert.equal((await put("2026-02-31", '{"content":"a"}')).status, 400, "31 February is not a Day");
+  const { subscribeToEntryChanges } = await import("@/lib/entry-events");
+  const heard = [];
+  const stop = subscribeToEntryChanges(({ date }) => heard.push(date));
+  assert.equal((await put("2026-01-02", '{"content":"Good."}')).status, 200);
+  stop();
+  assert.deepEqual(heard, ["2026-01-02"]);
+  assert.equal((await (await signedInRequest("/api/entries?date=2026-01-02")).json()).content, "Good.\n");
+});
+
+test("unknown paths and methods are refused", async () => {
+  assert.equal((await signedInRequest("/api/nothing")).status, 404);
+  const response = await signedInRequest("/api/calendar", { method: "DELETE" });
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get("allow"), "GET");
+});
+
+test("pages show the sign-in page until there is a session, then their own data", async () => {
+  assert.match(await (await app.request("/tags/walk")).text(), /"page":"login"/);
+  assert.match(await (await signedInRequest("/tags/walk")).text(), /"page":"tag"/);
+  assert.equal((await signedInRequest("/nowhere", { headers: { accept: "text/html" } })).status, 404);
 });
 
 // The wrapper itself, with a fake sign-in check instead of a session.
@@ -142,6 +158,8 @@ const BAD_INPUT = [
   { spec: { date: "date" }, url: "/x?date=", message: "A valid date is required." },
   { spec: { date: "date" }, url: "/x?date=2026-1-2", message: "A valid date is required." },
   { spec: { date: "date" }, url: "/x?date=2026-01-02T00", message: "A valid date is required." },
+  { spec: { date: "date" }, url: "/x?date=2026-02-31", message: "A valid date is required." },
+  { spec: { month: "month" }, url: "/x?month=2026-13", message: "A valid month is required." },
   { spec: { date: "date?" }, url: "/x?date=yesterday", message: "A valid date is required." },
   { spec: { from: "date?", to: "date?" }, url: "/x?from=2026-01-02&to=2026/01/05", message: "A valid date is required." },
   { spec: { month: "month" }, url: "/x", message: "A valid month is required." },

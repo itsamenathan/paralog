@@ -21,7 +21,7 @@ import { remarkJournalReferences } from "@/lib/markdown-references";
 import { entryOutline } from "@/lib/entry-text";
 import { markdownBody } from "@/lib/front-matter";
 import type { CalendarEntry } from "@/lib/calendar-entries";
-import { entryOwnWords } from "@/lib/entry-session/types";
+import { entryOwnWords, isLooseFile } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
@@ -107,11 +107,11 @@ export default function Journal() {
   const [view, setView] = useState<EditorViewMode>("rich");
   const { settings, change: changeSettings, drafted: draftedSettings, hasDraft, editDraft, saveDraft } = useSettings();
   const recordDayWords = useCallback((date: string, words: number) => setDayWords((days) => ({ ...days, [date]: words })), []);
-  const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords });
-  const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut } = editing;
   // A hidden Widget fetches nothing; the layout is unknown until the settings load.
   const dataNeeds = widgetDataNeeds(settings ? settings.widgetLayout : null);
   const { tags, people, refreshReferences: loadReferences } = useJournalReferences(dataNeeds.references);
+  const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords, onJournalChange: loadReferences });
+  const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut, deviceFull } = editing;
   const { activities, photos } = useDayContext(selected, dataNeeds.providers);
   const randomMemory = useRandomMemory(selected, dataNeeds.randomMemory);
   const contextGroups = useCollapsedContextGroups();
@@ -247,36 +247,6 @@ export default function Journal() {
     window.addEventListener("pointerdown", closeTools);
     return () => window.removeEventListener("pointerdown", closeTools);
   }, [showTools]);
-
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") { void session.refreshRemote(); void loadReferences(); }
-    };
-    const interval = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [loadReferences, session]);
-
-  useEffect(() => {
-    if (!online) return;
-    const events = new EventSource("/api/entries/events");
-    events.onopen = () => { void session.refreshRemote(); };
-    events.onmessage = (event) => {
-      try {
-        const change = JSON.parse(event.data) as { date?: string };
-        void loadReferences();
-        if (change.date === session.getState().date) void session.refreshRemote();
-      } catch {
-        // Ignore malformed events and let EventSource reconnect normally.
-      }
-    };
-    return () => events.close();
-  }, [loadReferences, online, session]);
 
   useEffect(() => {
     const dateFromUrl = () => new URLSearchParams(window.location.search).get("date");
@@ -468,8 +438,12 @@ export default function Journal() {
       confirmPending: (count) => window.confirm(`${count === 1 ? "1 entry hasn’t" : `${count} entries haven’t`} synced yet. Sign out anyway? Pending writing stays on this device and syncs after you sign in again.`),
       logout: async () => {
         try { await unsubscribeCurrentDevice(); } catch { /* Signing out still clears the authenticated session. */ }
-        await fetch("/api/auth/logout", { method: "POST" });
+        const response = await fetch("/api/auth/logout", { method: "POST" });
+        if (!response.ok) throw new Error("Could not sign out");
       },
+    }).catch(() => {
+      window.alert("Could not sign out because the server can’t be reached. You are still signed in on this device.");
+      return false;
     });
     if (signedOutOfJournal) location.reload();
   }
@@ -531,9 +505,12 @@ export default function Journal() {
           {/* Reloading opens the sign-in page; pending writing syncs when the journal opens again. */}
           <button type="button" className="save-button" onClick={() => location.reload()}>Sign in</button>
         </div>}
+        {deviceFull && <div className="offline-banner" role="alert"><span>Storage full</span> This device has no room to keep your writing. Leave this page open until it says Saved.</div>}
         {remoteUpdate && <section className="sync-conflict" role="alert">
-          <div><strong>This entry changed somewhere else.</strong><span>Choose which changes to keep before continuing.</span></div>
-          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>Load newer revision</button></div>
+          {isLooseFile(remoteUpdate)
+            ? <div><strong>A file for this day already holds writing.</strong><span>It was never brought into the journal. Keeping yours moves its text to Revisions.</span></div>
+            : <div><strong>This entry changed somewhere else.</strong><span>Choose which changes to keep before continuing.</span></div>}
+          <div><button type="button" className="text-button" onClick={session.keepMine}>Keep mine</button><button type="button" className="save-button" onClick={session.takeTheirs}>{isLooseFile(remoteUpdate) ? "Use the file" : "Load newer revision"}</button></div>
         </section>}
         <header className="entry-header">
           <div className="date-navigation">

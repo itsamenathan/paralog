@@ -4,6 +4,7 @@ import { isAuthenticated, loginOptions } from "@/lib/auth";
 import { entriesMentioning, entriesTagged } from "@/lib/journal";
 import { PAGE_DATA_ID, type PageData } from "@/lib/page-data";
 import { withCookies } from "@/lib/request/cookies";
+import { accessOf, type Access } from "@/lib/request/guard";
 import { answer } from "./answer";
 
 type RouteHandler = (request: Request, route: { params: Record<string, string> }) => Response | Promise<Response>;
@@ -14,19 +15,45 @@ const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
 // segment and `[...path]` is the rest of the path.
 const routeModules = import.meta.glob<Record<string, unknown>>("../app/**/route.ts", { eager: true });
 
-function mountRoutes(app: Hono) {
-  for (const [file, module] of Object.entries(routeModules)) {
-    const route = file.slice("../app".length, -"/route.ts".length);
+// Fixed segments come before `[id]` and those before `[...path]`, so a route
+// named `/revisions/latest` would not be answered by `/revisions/[id]`.
+const byPrecedence = (left: string, right: string) => {
+  const rank = (route: string) => route.split("/").map((segment) => segment.startsWith("[...") ? "~~" : segment.startsWith("[") ? "~" : segment).join("/");
+  return rank(left) < rank(right) ? -1 : 1;
+};
+
+export type MountedRoute = { route: string; method: string; access: Access };
+
+export function mountRoutes(app: Hono, modules = routeModules): MountedRoute[] {
+  const compressed = compress();
+  const mounted: MountedRoute[] = [];
+  const found = Object.entries(modules).map(([file, module]) => ({ route: file.slice("../app".length, -"/route.ts".length), module }));
+  for (const { route, module } of found.sort((left, right) => byPrecedence(left.route, right.route))) {
+    for (const method of METHODS) {
+      if (!module[method]) continue;
+      const access = accessOf(module[method]);
+      if (!access) throw new Error(`${method} in app${route}/route.ts must be wrapped in guard() or publicRoute().`);
+      mounted.push({ route, method, access });
+    }
     const pattern = route.replace(/\[\.\.\.(\w+)\]/g, ":$1{.+}").replace(/\[(\w+)\]/g, ":$1");
-    app.all(pattern, (c) => answer(c.req.raw, route, () => {
-      const method = METHODS.find((name) => name === c.req.method);
+    const handlerFor = (name: string) => {
+      const method = METHODS.find((candidate) => candidate === name);
       // A HEAD request falls back to GET; Hono drops the body.
-      const handler = method && (module[method] ?? (method === "HEAD" ? module.GET : undefined));
+      return method && (module[method] ?? (method === "HEAD" ? module.GET : undefined));
+    };
+    // Files are sent as they are: the service worker only keeps the ones whose Content-Length it can read.
+    app.use(pattern, (c, next) => {
+      const access = accessOf(handlerFor(c.req.method));
+      return access?.access === "session" && access.kind === "file" ? next() : compressed(c, next);
+    });
+    app.all(pattern, (c) => answer(c.req.raw, route, () => {
+      const handler = handlerFor(c.req.method);
       if (!handler) return new Response(null, { status: 405, headers: { Allow: METHODS.filter((name) => module[name]).join(", ") } });
       return withCookies(c.req.raw, () => (handler as RouteHandler)(c.req.raw, { params: c.req.param() as Record<string, string> }));
     }));
   }
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+  return mounted;
 }
 
 const PAGE_HEADERS = {
@@ -61,9 +88,6 @@ function mountPages(app: Hono, html: (pathname: string) => string | Promise<stri
 
 // `app` may already serve files, as it does in production.
 export function createApp(html: (pathname: string) => string | Promise<string>, app = new Hono()) {
-  // Attachments are sent as they are: the service worker only keeps the ones whose Content-Length it can read.
-  const compressed = compress();
-  app.use("/api/*", (c, next) => /^\/api\/(files|attachments\/thumbnail|immich\/thumbnail)(\/|$)/.test(c.req.path) ? next() : compressed(c, next));
   mountRoutes(app);
   mountPages(app, html);
   return app;

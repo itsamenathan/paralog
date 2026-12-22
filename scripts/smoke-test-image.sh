@@ -26,7 +26,10 @@ signed_in -o "$work/thumbnail" --get --data-urlencode "path=$attachment" "$base/
 [ -s "$work/thumbnail" ] || fail "the thumbnail is empty"
 
 docker exec "$name" sh -c 'mkdir /data/import && echo "Imported." > /data/import/2020-02-02.md'
-docker exec "$name" node import.mjs /data/import | grep -q "Imported 1 Entry" || fail "Import"
+# Read whole before searching: grep -q leaves at the first match, and an Import
+# still printing then dies of a closed pipe, which pipefail reports as a failure.
+imported="$(docker exec "$name" node import.mjs /data/import)" || fail "Import: $imported"
+grep -q "Imported 1 Entry" <<< "$imported" || fail "Import: $imported"
 
 started="$(date +%s)"
 docker stop "$name" >/dev/null
