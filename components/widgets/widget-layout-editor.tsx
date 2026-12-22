@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   CONTEXT_GROUP_IDS,
@@ -152,7 +150,7 @@ export function WidgetLayoutEditor({ layout, widgetSettings, onLayoutChange, onW
                 onKeyDown={(event) => {
                   if (event.key === " " || event.key === "Enter") {
                     event.preventDefault();
-                    isDragging ? finish() : start(zone, id);
+                    if (isDragging) finish(); else start(zone, id);
                   } else if (isDragging && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
                     event.preventDefault();
                     move(zone, id, event.key === "ArrowUp" ? -1 : 1);

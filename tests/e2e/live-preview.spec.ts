@@ -215,7 +215,7 @@ test("cycles heading levels without starting at heading two", async ({ page }) =
 });
 
 test("preserves metadata editing and mobile theme/view fallbacks", async ({ page }) => {
-  const metadata = `---\nlocation: \"Denver, Colorado\"\n---\n\n${documentText}`;
+  const metadata = `---\nlocation: "Denver, Colorado"\n---\n\n${documentText}`;
   await seedEntry(page, "2098-01-04", metadata);
   await expect(page.locator(".cm-live-metadata-preview")).toHaveCount(3);
   await page.locator(".cm-live-metadata-field").click();

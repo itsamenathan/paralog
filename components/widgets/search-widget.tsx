@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { JournalSearchResult, SearchMatchKind } from "@/lib/journal-insight-types";
 import { displayDate } from "./date-utils";

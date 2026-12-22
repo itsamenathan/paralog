@@ -29,7 +29,7 @@ export function clearLoginFailures(throttle: LoginThrottle, client: string) {
   throttle.delete(client);
 }
 
-// Next.js route handlers cannot see the connecting socket, so the client is the
+// Route handlers are not given the connecting socket, so the client is the
 // address a reverse proxy appended: the last X-Forwarded-For entry, which a
 // client cannot forge because the proxy adds it after anything the client sent.
 // Without a proxy every attempt shares one budget, which still bounds guessing.

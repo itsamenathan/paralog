@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { displayDate, fromIso } from "./date-utils";
 import type { Memory, WidgetPlacement } from "./types";

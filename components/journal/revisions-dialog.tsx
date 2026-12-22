@@ -1,5 +1,3 @@
-"use client";
-
 import { useOverlay } from "@/components/use-overlay";
 import type { RevisionSummary } from "./types";
 

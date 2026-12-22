@@ -8,7 +8,7 @@ import { authenticate, seedEntry } from "./editor-fixtures";
 // without a network, live data is fetched network-first, and signing out leaves
 // no journal text on the device. The app only registers the worker when built for
 // production, so playwright.config.ts runs this spec in its own "-service-worker"
-// projects against a server serving the build (run `mise run build` first), with
+// projects against a server serving the build (run `vp build` first), with
 // service workers allowed.
 
 const writtenText = "The lighthouse keeper logged a quiet tide and a single ferry before dusk.";

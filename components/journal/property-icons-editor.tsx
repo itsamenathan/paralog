@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useRef, useState } from "react";
 import { normalizePropertyKey, propertyIconName, type PropertyIcons } from "@/lib/property-icons";
 import { PropertyIcon } from "@/components/icons/property-icon";

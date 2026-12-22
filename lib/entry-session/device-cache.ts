@@ -1,5 +1,5 @@
 import { entryMap, mergeCalendarEntries, type CalendarEntry } from "../calendar-entries.ts";
-import { entryOwnWords, type CachedEntry, type Entry } from "./types.ts";
+import { entryOwnWords, type CachedEntry, type Entry, type Unanswered } from "./types.ts";
 
 const ENTRY_CACHE = "paralog:entry:";
 const CALENDAR_CACHE = "paralog:calendar:";
@@ -38,7 +38,7 @@ export function createDeviceCache({ storage, now = () => new Date().toISOString(
     }
   }
 
-  function write(date: string, entry: Entry & { sent?: string }, pending: boolean) {
+  function write(date: string, entry: Entry & Unanswered, pending: boolean) {
     storage.setItem(`${ENTRY_CACHE}${date}`, JSON.stringify({ ...entry, pending, updatedAt: now() }));
   }
 
@@ -52,6 +52,7 @@ export function createDeviceCache({ storage, now = () => new Date().toISOString(
       content,
       version: cached?.version ?? current.version,
       sent: cached?.sent,
+      sentEarlier: cached?.sentEarlier,
       exists: Boolean(content.trim()) || current.exists,
     }, true);
   }

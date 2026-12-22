@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { displayDate, iso, monthKey } from "./date-utils";
 

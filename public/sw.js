@@ -3,7 +3,7 @@ const RUNTIME_CACHE = "paralog-runtime-v6";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/notification-badge.png"];
 
 // These values are the offline device contract with the app. lib/offline-contract.ts
-// is the canonical definition and scripts/test-offline-contract.mjs fails when this
+// is the canonical definition and tests/unit/offline-contract.test.mjs fails when this
 // file stops agreeing with it, so change them together.
 const OFFLINE_HEADER = "X-Paralog-Offline";
 const CLEAR_PRIVATE_MESSAGE = "CLEAR_PRIVATE";

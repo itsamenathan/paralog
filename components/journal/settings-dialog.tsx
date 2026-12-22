@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useOverlay } from "@/components/use-overlay";
 import { WidgetLayoutEditor } from "@/components/widgets/widget-layout-editor";

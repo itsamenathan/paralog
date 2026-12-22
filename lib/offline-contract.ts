@@ -3,7 +3,7 @@
 // `public/sw.js` is plain JavaScript with no build step, so it cannot import
 // this file and spells these values out itself. This file is the canonical
 // definition: every client module that needs one of them imports it from here,
-// and `scripts/test-offline-contract.mjs` loads the real service worker and
+// and `tests/unit/offline-contract.test.mjs` loads the real service worker and
 // fails when it stops agreeing. Signing out leaves no readable journal text on
 // the device only while both sides agree.
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CONTEXT_GROUP_IDS, type ContextGroupId } from "@/lib/widget-layout";
 import { CONTEXT_GROUP_LABELS } from "./registry";

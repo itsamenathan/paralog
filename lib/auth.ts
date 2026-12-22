@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
-import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { settingsTable } from "@/lib/db/schema";
 import { log } from "@/lib/log";
 import { oidcFingerprint, oidcSetupFromEnv } from "@/lib/oidc";
+import { deleteCookie, requestCookie, setCookie } from "@/lib/request/cookies";
 import { clearGrant, grantStillValid } from "@/lib/oidc-grant";
 import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken, type SessionKeys } from "@/lib/session-token";
 
@@ -55,13 +55,8 @@ export function sessionSecret() {
 }
 
 export async function isAuthenticated() {
-  // The cookie is read before anything else, even when no session can be valid:
-  // reading it is what tells Next.js the page depends on the request. Without
-  // it, a build run without PARALOG_PASSWORD prerenders the "not configured"
-  // login page and serves it to every visitor of the deployed app.
-  const token = (await cookies()).get(name)?.value;
   const keys = sessionKeys();
-  if (!keys || !verifySessionToken(token, keys)) return false;
+  if (!keys || !verifySessionToken(requestCookie(name), keys)) return false;
   const oidc = oidcConfig();
   if (oidc && !await grantStillValid(oidc)) {
     revokeAllSessions();
@@ -86,18 +81,17 @@ export function passwordMatches(password: string) {
 export async function signIn(secure: boolean) {
   const keys = sessionKeys();
   if (!keys) throw new Error("Set PARALOG_PASSWORD or configure OIDC before signing in.");
-  (await cookies()).set(name, issueSessionToken(keys), { httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_MAX_AGE_SECONDS, path: "/" });
+  setCookie(name, issueSessionToken(keys), { httpOnly: true, sameSite: "lax", secure, maxAge: SESSION_MAX_AGE_SECONDS, path: "/" });
 }
 
 // Paralog has a single user, so signing out ends the session on every device:
 // a cookie copied from this browser stops working too.
 export async function signOut() {
-  const store = await cookies();
   const keys = sessionKeys();
   // Only a signed-in caller may revoke sessions; anyone else just loses a cookie.
-  if (keys && verifySessionToken(store.get(name)?.value, keys)) {
+  if (keys && verifySessionToken(requestCookie(name), keys)) {
     revokeAllSessions();
     clearGrant();
   }
-  store.delete(name);
+  deleteCookie(name);
 }

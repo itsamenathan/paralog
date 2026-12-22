@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import type { Settings } from "@/lib/settings-types";
 import { DEFAULT_REMINDER, MAX_REMINDERS, MAX_REMINDER_BODY, MAX_REMINDER_TITLE, type NotificationRule, type NotificationSchedule } from "@/lib/notifications/types";

@@ -1,8 +1,5 @@
-"use client";
-
 import { DATE_PATTERN } from "@/lib/iso-date";
-import dynamic from "next/dynamic";
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code as CodeIcon,
   Ellipsis as MoreIcon,
@@ -23,7 +20,7 @@ import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
 import { entryOutline } from "@/lib/entry-text";
 import { markdownBody } from "@/lib/front-matter";
-import { entryMap, type CalendarEntry } from "@/lib/calendar-entries";
+import type { CalendarEntry } from "@/lib/calendar-entries";
 import { entryOwnWords } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { CONTEXT_GROUP_IDS, DEFAULT_WIDGET_LAYOUT, contextGroupMembers, widgetDataNeeds } from "@/lib/widget-layout";
@@ -51,10 +48,7 @@ import { AttachmentPicker } from "./attachments/attachment-picker";
 import type { AttachmentSummary } from "@/lib/attachment-types";
 import type { LiveMarkdownEditorHandle } from "./live-markdown-editor";
 
-const LiveMarkdownEditor = dynamic(() => import("./live-markdown-editor"), {
-  ssr: false,
-  loading: () => <div className="editor-loading">Opening your page…</div>,
-});
+const LiveMarkdownEditor = lazy(() => import("./live-markdown-editor"));
 
 type RevisionDiffLine = { type: "added" | "removed" | "context" | "skip"; text: string; count?: number };
 type RevisionSummary = { id: number; createdAt: string; words: number; diff: { additions: number; deletions: number; lines: RevisionDiffLine[] } };
@@ -185,7 +179,7 @@ export default function Journal() {
 
   // Runs again once the settings have loaded.
   useEffect(() => {
-    loadReferences();
+    void loadReferences();
   }, [loadReferences]);
 
   // Indexing every entry is only worth it when the settings dialog needs the list.
@@ -256,7 +250,7 @@ export default function Journal() {
 
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === "visible") { void session.refreshRemote(); loadReferences(); }
+      if (document.visibilityState === "visible") { void session.refreshRemote(); void loadReferences(); }
     };
     const interval = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
@@ -275,7 +269,7 @@ export default function Journal() {
     events.onmessage = (event) => {
       try {
         const change = JSON.parse(event.data) as { date?: string };
-        loadReferences();
+        void loadReferences();
         if (change.date === session.getState().date) void session.refreshRemote();
       } catch {
         // Ignore malformed events and let EventSource reconnect normally.
@@ -319,7 +313,7 @@ export default function Journal() {
   useEffect(() => { setOpenPhoto(null); }, [selected]);
 
   // Also after Pending Entries have been sent; moving between months sends nothing.
-  useEffect(() => { loadCalendar(month); }, [loadCalendar, month, editing.syncRevision]);
+  useEffect(() => { void loadCalendar(month); }, [loadCalendar, month, editing.syncRevision]);
 
   const resizeSourceEditor = useCallback((target?: HTMLTextAreaElement | null) => {
     const editor = target ?? sourceEditorRef.current;
@@ -594,7 +588,7 @@ export default function Journal() {
               <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); autoLocationAttemptedRef.current.add(selected); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country to metadata</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); setAttachmentPicker("all"); }}><ToolbarIcon icon={AttachmentIcon} /><span><b>Add attachment</b><small>Upload a file or choose from your library</small></span></button>
               <button type="button" role="menuitem" disabled={outline.length === 0} onClick={() => { setShowOutline((value) => !value); setShowStats(false); setShowTools(false); }}><ToolbarIcon icon={OutlineIcon} /><span><b>Outline</b><small>{outline.length ? `${outline.length} ${outline.length === 1 ? "heading" : "headings"}` : "No headings yet"}</small></span></button>
-              <button type="button" role="menuitem" onClick={() => { setShowTools(false); openRevisions(); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
+              <button type="button" role="menuitem" onClick={() => { setShowTools(false); void openRevisions(); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
             </div>}
           </div>
           <button className={`command-icon-button ${focusMode ? "active" : ""}`} type="button" aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"} title={focusMode ? "Exit focus mode" : "Focus mode"} aria-pressed={focusMode} onClick={() => { setFocusMode((value) => !value); setShowTools(false); }}><CommandIcon name="focus" /></button>
@@ -611,7 +605,7 @@ export default function Journal() {
           <button className="template-button" type="button" onClick={() => changeContent(entry.template)}>Start with your template →</button>
         )}
         <div className={`editor-frame ${loading ? "loading" : ""}`}>
-          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
+          {view === "preview" ? rendered : view === "source" ? sourceEditor : <Suspense fallback={<div className="editor-loading">Opening your page…</div>}><LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} /></Suspense>}
         </div>
         </div>
         <aside className="entry-context-column" aria-label="Daily activity and memories">

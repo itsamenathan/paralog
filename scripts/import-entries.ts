@@ -1,5 +1,5 @@
 // The Import command: copies dated Markdown files from a folder into the
-// journal. Run it with `mise run import -- <folder> [--dry-run]`, or inside the
+// journal. Run it with `vp run import <folder> [--dry-run]`, or inside the
 // Docker image with `docker compose exec paralog node import.mjs <folder>`.
 import { importEntries } from "@/lib/journal/import";
 import { importSkipDescriptions } from "@/lib/entry-import";

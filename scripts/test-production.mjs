@@ -4,6 +4,7 @@
 // pages prerendered at build time, and macOS metadata files read as entries.
 // It also covers Import: dated files placed in the data directory by hand are
 // not Entries until the Import command brings them in.
+import "./pinned-node.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,7 +16,8 @@ import Database from "better-sqlite3";
 import { startFakeOidcProvider } from "./fake-oidc-provider.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
+const vp = path.join(root, "node_modules", "vite-plus", "bin", "vp");
+const dist = path.join(root, "dist");
 const dataDir = path.join(root, ".test-data", "production");
 const password = "paralog-production-test";
 let server;
@@ -24,9 +26,8 @@ let base;
 let cookie = "";
 let provider;
 const oidcClient = { clientId: "paralog", clientSecret: "paralog-client-secret" };
-// The Import command is bundled next to the standalone server, as in the Docker image.
-const standalone = path.join(root, ".next", "standalone");
-const importCommand = path.join(standalone, "import.mjs");
+// Built beside the server; the Docker image starts it through import.mjs.
+const importCommand = path.join(dist, "server", "import.js");
 const externalSource = path.join(root, ".test-data", "production-import-source");
 
 function freePort() {
@@ -91,7 +92,7 @@ function snapshot(directory = dataDir) {
 
 function runImport(args, expectedStatus = 0, dataDirectory = dataDir) {
   const result = spawnSync(process.execPath, ["--no-warnings", importCommand, ...args], {
-    cwd: standalone,
+    cwd: root,
     encoding: "utf8",
     env: { ...process.env, NODE_ENV: "production", PARALOG_DATA_DIR: dataDirectory },
   });
@@ -116,11 +117,13 @@ async function startServer() {
   serverOutput = "";
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, [next, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  server = spawn(process.execPath, [path.join(dist, "server", "main.js")], {
     cwd: root,
     stdio: ["ignore", "pipe", "inherit"],
     env: {
       ...env,
+      HOSTNAME: "127.0.0.1",
+      PORT: String(port),
       PARALOG_DATA_DIR: dataDir,
       PARALOG_PASSWORD: password,
       PARALOG_AUTH_SECRET: "paralog-production-test-secret",
@@ -157,11 +160,8 @@ before(async () => {
   const env = { ...process.env, NODE_ENV: "production" };
   delete env.PARALOG_PASSWORD;
   delete env.PARALOG_AUTH_SECRET;
-  const build = spawnSync(process.execPath, [next, "build"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
-  assert.equal(build.status, 0, "next build failed");
-
-  const { buildImport } = await import("./build-import.mjs");
-  await buildImport(importCommand);
+  const build = spawnSync(process.execPath, [vp, "build"], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
+  assert.equal(build.status, 0, "vp build failed");
 
   seed();
   provider = await startFakeOidcProvider(oidcClient);
@@ -175,22 +175,45 @@ after(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test("pages that depend on the session are rendered per request, not at build time", () => {
-  const routes = Object.keys(JSON.parse(fs.readFileSync(path.join(root, ".next", "prerender-manifest.json"), "utf8")).routes);
-  for (const route of ["/", "/attachments"]) assert.ok(!routes.includes(route), `${route} was prerendered`);
+// What the server put in the page for the client to render.
+async function pageData(pathname, init) {
+  const html = await (await request(pathname, init)).text();
+  return JSON.parse(html.match(/<script id="page-data" type="application\/json">(.*?)<\/script>/s)[1]);
+}
+
+test("pages carry the state of the session that asked, and nothing but the service worker may keep them", async () => {
+  assert.match(fs.readFileSync(path.join(dist, "client", "index.html"), "utf8"), /<!--page-data-->/, "the build decided what a page shows");
+  assert.equal((await request("/index.html")).status, 404, "the unfilled page is reachable");
+  for (const route of ["/", "/attachments", "/tags/anything", "/people/anyone"]) {
+    const response = await request(route);
+    assert.match(response.headers.get("cache-control"), /private.*no-store/, route);
+    assert.deepEqual(await pageData(route), { page: "login", password: true, oidc: "Pocket ID" }, route);
+  }
+});
+
+test("the built files are served compressed and kept, while the service worker is checked every time", async () => {
+  const html = await (await request("/")).text();
+  const script = html.match(/src="(\/_next\/static\/[^"]+\.js)"/)[1];
+  const asset = await request(script, { headers: { "Accept-Encoding": "gzip" } });
+  assert.equal(asset.headers.get("content-encoding"), "gzip");
+  assert.match(asset.headers.get("cache-control"), /immutable/);
+  assert.match((await request("/sw.js")).headers.get("cache-control"), /max-age=0/);
+  assert.match((await request("/manifest.webmanifest")).headers.get("content-type"), /application\/manifest\+json/);
+  assert.equal((await request("/_next/static/missing.js")).status, 404);
+  const missing = await request("/no-such-page", { headers: { Accept: "text/html" } });
+  assert.equal(missing.status, 404);
+  assert.match(await missing.text(), /"page":"not-found"/);
 });
 
 test("signing in works on a build made without the password", async () => {
-  const login = await (await request("/")).text();
-  assert.match(login, /type="password"/);
-  assert.doesNotMatch(login, /Set <code>PARALOG_PASSWORD/);
+  assert.equal((await pageData("/")).password, true);
   assert.equal((await request("/api/entries?date=2016-10-22")).status, 401);
 
   const response = await request("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
   assert.equal(response.status, 200);
   cookie = response.headers.get("set-cookie").split(";")[0];
-  assert.doesNotMatch(await (await request("/")).text(), /type="password"/);
-  assert.doesNotMatch(await (await request("/attachments")).text(), /type="password"/);
+  assert.deepEqual(await pageData("/"), { page: "journal" });
+  assert.deepEqual(await pageData("/attachments"), { page: "attachments" });
 });
 
 test("hidden files and folders never become entries", async () => {
@@ -200,6 +223,33 @@ test("hidden files and folders never become entries", async () => {
   const memories = (await json("/api/entries?date=2026-10-22")).memories;
   assert.deepEqual(memories.map((memory) => [memory.date, memory.excerpt]), [["2016-10-22", "The real entry for October twenty-second."]]);
   assert.deepEqual((await json("/api/search?q=dropbox")).results, []);
+});
+
+test("an open change stream does not hold up a restart, and saves announce themselves on it", async () => {
+  const stream = await request("/api/entries/events");
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  let received = decoder.decode((await reader.read()).value);
+  await putEntry("2022-01-01", "Announced.");
+  while (!received.includes("2022-01-01")) received += decoder.decode((await reader.read()).value);
+  const started = Date.now();
+  await stopServer();
+  assert.ok(Date.now() - started < 3_000, `stopping took ${Date.now() - started} ms`);
+  await startServer();
+});
+
+test("an Attachment keeps its size, which the service worker needs to store it", async () => {
+  const body = new FormData();
+  body.append("file", new File(["plain text ".repeat(500)], "notes.txt", { type: "text/plain" }));
+  const upload = await request("/api/uploads", { method: "POST", body });
+  assert.equal(upload.status, 201);
+  const { path: saved } = await upload.json();
+  const file = await request(`/${saved}`, { headers: { "Accept-Encoding": "gzip" } });
+  assert.equal(file.headers.get("content-length"), "5500");
+  assert.equal((await file.text()).length, 5500);
+  const part = await request(`/${saved}`, { headers: { Range: "bytes=0-4" } });
+  assert.equal(part.status, 206);
+  assert.equal(await part.text(), "plain");
 });
 
 const putEntry = (date, content, baseVersion) => json(`/api/entries?date=${date}`, {
@@ -433,8 +483,7 @@ function setGrantCheckDue() {
 }
 
 test("the owner signs in with Pocket ID and returns to the day they were on", async () => {
-  const page = await (await fetch(base)).text();
-  assert.match(page, /Sign in with <!-- -->Pocket ID|Sign in with Pocket ID/);
+  assert.match(await (await fetch(base)).text(), /"oidc":"Pocket ID"/);
   const { location, session } = await signInWithPocketId();
   assert.equal(location, "/?date=2016-10-22");
   assert.ok(session, "no session cookie");

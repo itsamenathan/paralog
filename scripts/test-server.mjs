@@ -1,3 +1,4 @@
+import "./pinned-node.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -8,6 +9,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const statePath = path.join(root, ".paralog-test-server.json");
 const outputPath = path.join(root, ".paralog-test-server.log");
 const errorPath = path.join(root, ".paralog-test-server.error.log");
+const productionServer = path.join(root, "dist", "server", "main.js");
 const command = process.argv[2];
 
 function readState() {
@@ -59,9 +61,8 @@ async function start() {
   const defaultPassword = !process.env.PARALOG_TEST_PASSWORD;
   const password = process.env.PARALOG_TEST_PASSWORD || "paralog";
   const dataDir = path.resolve(process.env.PARALOG_TEST_DATA_DIR || path.join(root, ".test-data"));
-  const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
-  if (!fs.existsSync(path.join(root, ".next", "BUILD_ID"))) {
-    throw new Error("Production build not found. Run `mise run build` first.");
+  if (!fs.existsSync(productionServer)) {
+    throw new Error("Production build not found. Run `vp build` first.");
   }
   // Another server on this port would answer the readiness probe below and make
   // a failed start look successful, sending test traffic at its journal.
@@ -72,7 +73,7 @@ async function start() {
   fs.mkdirSync(dataDir, { recursive: true });
   const output = fs.openSync(outputPath, "a");
   const error = fs.openSync(errorPath, "a");
-  const child = spawn(process.execPath, [next, "start", "--hostname", "0.0.0.0", "--port", String(port)], {
+  const child = spawn(process.execPath, [productionServer], {
     cwd: root,
     detached: true,
     windowsHide: true,
@@ -80,6 +81,8 @@ async function start() {
     env: {
       ...process.env,
       NODE_ENV: "production",
+      HOSTNAME: "0.0.0.0",
+      PORT: String(port),
       PARALOG_DATA_DIR: dataDir,
       PARALOG_PASSWORD: password,
       PARALOG_AUTH_SECRET: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-local-test-secret-not-for-production",
@@ -152,17 +155,18 @@ async function serve(mode = "development") {
   fs.mkdirSync(dataDir, { recursive: true });
 
   const port = Number.parseInt(process.env.PARALOG_TEST_PORT || "3000", 10);
-  const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
-  if (mode === "production" && !fs.existsSync(path.join(root, ".next", "BUILD_ID"))) {
-    throw new Error("Production build not found. Run `mise run build` first.");
+  if (mode === "production" && !fs.existsSync(productionServer)) {
+    throw new Error("Production build not found. Run `vp build` first.");
   }
-  const child = spawn(process.execPath, [next, mode === "production" ? "start" : "dev", "--hostname", "0.0.0.0", "--port", String(port)], {
+  const child = spawn(process.execPath, mode === "production" ? [productionServer] : [path.join(root, "node_modules", "vite-plus", "bin", "vp"), "dev"], {
     cwd: root,
     windowsHide: true,
     stdio: "inherit",
     env: {
       ...process.env,
       NODE_ENV: mode,
+      HOSTNAME: "0.0.0.0",
+      PORT: String(port),
       PARALOG_DATA_DIR: dataDir,
       PARALOG_PASSWORD: process.env.PARALOG_TEST_PASSWORD || "paralog",
       PARALOG_AUTH_SECRET: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-e2e-secret-not-for-production",

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import type { EntrySession } from "@/lib/entry-session/entry-session";
 import { setLocationFrontMatter } from "@/lib/front-matter";

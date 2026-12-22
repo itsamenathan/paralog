@@ -1,5 +1,3 @@
-"use client";
-
 import type { RefObject } from "react";
 
 export type SuggestionMenuItem = { label: string; hint: string; run: () => void };

@@ -1,5 +1,11 @@
 node_modules
-.next
+dist
 .git
+.test-data
+.env
+.env.*
 data
-npm-debug.log
+design-options
+playwright-report
+test-results
+*.log

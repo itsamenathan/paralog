@@ -1,5 +1,3 @@
-"use client";
-
 import { MemoryEntryCard, MemoryWidgetShell } from "./memory-widget-ui";
 import type { Memory, WidgetPlacement } from "./types";
 

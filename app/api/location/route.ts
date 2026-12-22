@@ -1,7 +1,4 @@
-import { NextResponse } from "next/server";
 import { guard } from "@/lib/request";
-
-export const runtime = "nodejs";
 
 type NominatimAddress = {
   city?: string;
@@ -23,9 +20,9 @@ function coordinate(value: string | null, minimum: number, maximum: number) {
 }
 
 export const GET = guard("api", async (request) => {
-  const latitude = coordinate(request.nextUrl.searchParams.get("latitude"), -90, 90);
-  const longitude = coordinate(request.nextUrl.searchParams.get("longitude"), -180, 180);
-  if (latitude === null || longitude === null) return NextResponse.json({ error: "Valid coordinates are required." }, { status: 400 });
+  const latitude = coordinate(new URL(request.url).searchParams.get("latitude"), -90, 90);
+  const longitude = coordinate(new URL(request.url).searchParams.get("longitude"), -180, 180);
+  if (latitude === null || longitude === null) return Response.json({ error: "Valid coordinates are required." }, { status: 400 });
 
   try {
     const endpoint = new URL(process.env.PARALOG_GEOCODING_URL || "https://nominatim.openstreetmap.org/reverse");
@@ -52,8 +49,8 @@ export const GET = guard("api", async (request) => {
     const country = address.country;
     const parts = [city, state, country].filter((part, index, values): part is string => Boolean(part) && values.indexOf(part) === index);
     if (!country || parts.length < 2) throw new Error("No city-level location was found for these coordinates.");
-    return NextResponse.json({ city: city || null, state: state || null, country, label: parts.join(", "), attribution: "© OpenStreetMap contributors" });
+    return Response.json({ city: city || null, state: state || null, country, label: parts.join(", "), attribution: "© OpenStreetMap contributors" });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Location lookup failed." }, { status: 502 });
+    return Response.json({ error: error instanceof Error ? error.message : "Location lookup failed." }, { status: 502 });
   }
 });

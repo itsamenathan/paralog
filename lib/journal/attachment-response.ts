@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { NextRequest, NextResponse } from "next/server";
 import { attachmentMediaType } from "./attachments";
 import { normalizeAttachmentPath, resolveAttachmentPath } from "./attachment-paths";
 
@@ -27,14 +26,14 @@ function requestedRange(value: string | null, size: number) {
   return { invalid: false as const, start, end: Math.min(end, size - 1) };
 }
 
-export function attachmentFileResponse(request: NextRequest, attachmentPath: string) {
+export function attachmentFileResponse(request: Request, attachmentPath: string) {
   const normalized = normalizeAttachmentPath(attachmentPath);
   const filePath = normalized && resolveAttachmentPath(normalized);
-  if (!normalized || !filePath || !fs.statSync(filePath).isFile()) return new NextResponse("Not found", { status: 404 });
+  if (!normalized || !filePath || !fs.statSync(filePath).isFile()) return new Response("Not found", { status: 404 });
   const stat = fs.statSync(filePath);
   const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
   const mediaType = attachmentMediaType(filePath);
-  const download = request.nextUrl.searchParams.get("download") === "1" || !INLINE_TYPES.has(mediaType);
+  const download = new URL(request.url).searchParams.get("download") === "1" || !INLINE_TYPES.has(mediaType);
   const headers = new Headers({
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=0, must-revalidate",
@@ -45,20 +44,20 @@ export function attachmentFileResponse(request: NextRequest, attachmentPath: str
     "Last-Modified": stat.mtime.toUTCString(),
     "X-Content-Type-Options": "nosniff",
   });
-  if (request.headers.get("if-none-match") === etag) return new NextResponse(null, { status: 304, headers });
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   const range = requestedRange(request.headers.get("range"), stat.size);
   if (range?.invalid) {
     headers.set("Content-Range", `bytes */${stat.size}`);
-    return new NextResponse(null, { status: 416, headers });
+    return new Response(null, { status: 416, headers });
   }
   if (range) {
     const length = range.end - range.start + 1;
     headers.set("Content-Length", String(length));
     headers.set("Content-Range", `bytes ${range.start}-${range.end}/${stat.size}`);
-    if (request.method === "HEAD") return new NextResponse(null, { status: 206, headers });
+    if (request.method === "HEAD") return new Response(null, { status: 206, headers });
     const body = Readable.toWeb(fs.createReadStream(filePath, { start: range.start, end: range.end })) as ReadableStream;
-    return new NextResponse(body, { status: 206, headers });
+    return new Response(body, { status: 206, headers });
   }
-  if (request.method === "HEAD") return new NextResponse(null, { headers });
-  return new NextResponse(Readable.toWeb(fs.createReadStream(filePath)) as ReadableStream, { headers });
+  if (request.method === "HEAD") return new Response(null, { headers });
+  return new Response(Readable.toWeb(fs.createReadStream(filePath)) as ReadableStream, { headers });
 }

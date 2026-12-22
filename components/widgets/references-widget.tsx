@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReferenceSummary } from "./types";
 
 export function ReferencesWidget({ references, kind }: {
