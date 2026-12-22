@@ -1,5 +1,6 @@
 import type { DayProvider, DayProviderContext, DaySummaryActivity, DaySummaryItem } from "./day-activity-types";
 import { shiftDate } from "./iso-date.ts";
+import { outboundFetch } from "./outbound.ts";
 
 type GitHubResponse = {
   data?: {
@@ -18,7 +19,7 @@ type GitHubResponse = {
 
 type GithubDependencies = {
   token: () => string | null;
-  fetch: typeof fetch;
+  fetch: (input: string, init: RequestInit) => Promise<Response>;
 };
 
 function localMidnight(date: string, utcOffsetMinutes: number) {
@@ -100,5 +101,5 @@ export function createGithubProvider(deps: GithubDependencies): DayProvider {
 
 export const githubProvider = createGithubProvider({
   token: () => process.env.PARALOG_GITHUB_TOKEN?.trim() || null,
-  fetch: (input, init) => fetch(input, init),
+  fetch: (input, init) => outboundFetch("GitHub", input, init),
 });

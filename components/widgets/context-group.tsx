@@ -1,21 +1,23 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { CONTEXT_GROUP_IDS, type ContextGroupId } from "@/lib/widget-layout";
 import { CONTEXT_GROUP_LABELS } from "./registry";
 import type { WidgetPlacement } from "./types";
 
 const COLLAPSED_KEY = "paralog-collapsed-context-groups";
 
+function storedGroups(): ContextGroupId[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
+    return Array.isArray(stored) ? CONTEXT_GROUP_IDS.filter((id) => stored.includes(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
 // Which groups this browser keeps folded. A convenience only: it falls back to
 // everything open when storage is unavailable.
 export function useCollapsedContextGroups() {
-  const [collapsed, setCollapsed] = useState<ContextGroupId[]>([]);
-
-  useEffect(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
-      if (Array.isArray(stored)) setCollapsed(CONTEXT_GROUP_IDS.filter((id) => stored.includes(id)));
-    } catch { /* Keep every group open. */ }
-  }, []);
+  const [collapsed, setCollapsed] = useState(storedGroups);
 
   const toggle = useCallback((group: ContextGroupId) => {
     setCollapsed((current) => {

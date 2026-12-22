@@ -26,3 +26,12 @@ export function NotFoundPage() {
     </header>
   </main>;
 }
+
+export function PageFailedPage() {
+  return <main className="tag-page">
+    <header className="tag-page-header">
+      <div><p className="eyebrow">PRIVATE JOURNAL</p><h1>This page did not open</h1><p>Writing you had not saved is kept on this device.</p></div>
+      <button className="save-button" type="button" onClick={() => location.reload()}>Reload</button>
+    </header>
+  </main>;
+}

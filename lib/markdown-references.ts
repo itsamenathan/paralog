@@ -1,4 +1,4 @@
-import { mentions } from "./entry-text.ts";
+import { mentionHref, mentions } from "./entry-text.ts";
 
 type MarkdownNode = {
   type: string;
@@ -15,10 +15,9 @@ function linkedText(value: string): MarkdownNode[] {
   for (const reference of mentions(value)) {
     if (reference.from > cursor) nodes.push({ type: "text", value: value.slice(cursor, reference.from) });
     const marker = reference.kind === "tag" ? "#" : "@";
-    const collection = reference.kind === "tag" ? "tags" : "people";
     nodes.push({
       type: "link",
-      url: `/${collection}/${encodeURIComponent(reference.label.normalize("NFC").toLocaleLowerCase())}`,
+      url: mentionHref(reference.kind, reference.label),
       children: [{ type: "text", value: `${marker}${reference.label}` }],
     });
     cursor = reference.to;

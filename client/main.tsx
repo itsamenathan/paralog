@@ -1,13 +1,14 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import Journal from "@/components/journal";
+import { LoadBoundary } from "@/components/load-boundary";
 import Login from "@/components/login";
 import PwaRegister from "@/components/pwa-register";
-import { DATE_PATTERN } from "@/lib/iso-date";
+import { isRealDate } from "@/lib/iso-date";
 import { PAGE_DATA_ID, type PageData } from "@/lib/page-data";
-import { EntryListPage, NotFoundPage } from "./pages";
+import { EntryListPage, NotFoundPage, PageFailedPage } from "./pages";
 import "@/app/globals.css";
 
+const Journal = lazy(() => import("@/components/journal"));
 const AttachmentLibrary = lazy(() => import("@/components/attachments/attachment-library").then((module) => ({ default: module.AttachmentLibrary })));
 
 function Page({ data }: { data: PageData }) {
@@ -16,7 +17,7 @@ function Page({ data }: { data: PageData }) {
     case "journal": return <Journal />;
     case "attachments": {
       const entry = new URLSearchParams(location.search).get("entry") ?? "";
-      return <Suspense><AttachmentLibrary initialEntry={DATE_PATTERN.test(entry) ? entry : ""} /></Suspense>;
+      return <AttachmentLibrary initialEntry={isRealDate(entry) ? entry : ""} />;
     }
     case "tag":
     case "person": return <EntryListPage kind={data.page} name={data.name} entries={data.entries} />;
@@ -25,4 +26,4 @@ function Page({ data }: { data: PageData }) {
 }
 
 const data: PageData = JSON.parse(document.getElementById(PAGE_DATA_ID)!.textContent!);
-createRoot(document.getElementById("root")!).render(<StrictMode><Page data={data} /><PwaRegister /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><LoadBoundary fallback={<PageFailedPage />}><Suspense><Page data={data} /></Suspense></LoadBoundary><PwaRegister /></StrictMode>);

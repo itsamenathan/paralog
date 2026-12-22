@@ -65,10 +65,6 @@ export function normalizePropertyIcons(value: unknown): PropertyIcons {
   return icons;
 }
 
-export function resolvePropertyIconsUpdate(current: PropertyIcons, supplied: unknown) {
-  return supplied === undefined ? current : normalizePropertyIcons(supplied);
-}
-
 // Root-level keys of the leading front matter block, in document order.
 export function frontMatterPropertyNames(markdown: string) {
   const names: string[] = [];

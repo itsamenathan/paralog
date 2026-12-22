@@ -13,10 +13,10 @@ import path from "node:path";
 import process from "node:process";
 import { after, before, test } from "node:test";
 import Database from "better-sqlite3";
+import { serverArguments, serverEnvironment, vp, waitUntilReady } from "./app-server.mjs";
 import { startFakeOidcProvider } from "./fake-oidc-provider.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const vp = path.join(root, "node_modules", "vite-plus", "bin", "vp");
 const dist = path.join(root, "dist");
 const dataDir = path.join(root, ".test-data", "production");
 const password = "paralog-production-test";
@@ -111,22 +111,14 @@ async function json(pathname, init) {
 }
 
 async function startServer() {
-  const env = { ...process.env, NODE_ENV: "production" };
-  delete env.PARALOG_PASSWORD;
-  delete env.PARALOG_AUTH_SECRET;
   serverOutput = "";
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, [path.join(dist, "server", "main.js")], {
+  server = spawn(process.execPath, serverArguments("production"), {
     cwd: root,
     stdio: ["ignore", "pipe", "inherit"],
     env: {
-      ...env,
-      HOSTNAME: "127.0.0.1",
-      PORT: String(port),
-      PARALOG_DATA_DIR: dataDir,
-      PARALOG_PASSWORD: password,
-      PARALOG_AUTH_SECRET: "paralog-production-test-secret",
+      ...serverEnvironment({ mode: "production", port, host: "127.0.0.1", dataDir, password, authSecret: "paralog-production-test-secret" }),
       PARALOG_PUBLIC_URL: base,
       PARALOG_OIDC_ISSUER: provider.issuer,
       PARALOG_OIDC_CLIENT_ID: oidcClient.clientId,
@@ -138,12 +130,7 @@ async function startServer() {
     serverOutput += chunk;
     if (process.env.PARALOG_TEST_SERVER_LOG) process.stdout.write(chunk);
   });
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    try {
-      if ((await fetch(base, { signal: AbortSignal.timeout(1_000) })).ok) return;
-    } catch { /* Not listening yet. */ }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
+  if (await waitUntilReady({ pid: server.pid, port, timeout: 30_000 })) return;
   throw new Error("The production server did not start.");
 }
 

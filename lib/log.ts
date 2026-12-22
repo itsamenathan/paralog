@@ -31,7 +31,7 @@ function exportsLogs() {
 
 function write(level: Level, message: string, error?: unknown, attributes?: Attributes) {
   logger[level]({ ...attributes, ...(error === undefined ? {} : { err: error }) }, message);
-  // Off by default (see instrumentation.node.ts): the collector already ships stdout, so exporting
+  // Off by default (see server/telemetry.ts): the collector already ships stdout, so exporting
   // the same lines through the SDK would store each of them twice.
   if (!exportsLogs()) return;
   logs.getLogger("paralog").emit({

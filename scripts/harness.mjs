@@ -20,16 +20,15 @@ import "./pinned-node.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import process from "node:process";
+import { isAlive, kill, portAvailable, readJson, responds, serverArguments, serverEnvironment, stopServer, vp, waitUntilReady } from "./app-server.mjs";
 
 const root = fs.realpathSync(path.resolve(import.meta.dirname, ".."));
 const dataDir = path.join(root, "data");
 const markerPath = path.join(dataDir, "harness.json");
 const statePath = path.join(dataDir, "harness-server.json");
 const sampleImportDir = path.join(root, ".test-data", "sample-import");
-const vp = path.join(root, "node_modules", "vite-plus", "bin", "vp");
 const PASSWORD = "paralog";
 const AUTH_SECRET = "paralog-harness-secret-not-for-production";
 
@@ -45,50 +44,12 @@ const httpsPort = (port) => port + 10000;
 const port = harnessPort();
 const url = `http://localhost:${port}`;
 
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function isAlive(pid) {
-  if (!Number.isInteger(pid)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function runningServer() {
   const state = readJson(statePath);
   if (state && isAlive(state.pid)) return state;
   if (state) fs.rmSync(statePath, { force: true });
   return null;
 }
-
-async function responds() {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
-function portAvailable() {
-  return new Promise((resolve) => {
-    const probe = net.createServer();
-    probe.once("error", () => resolve(false));
-    probe.once("listening", () => probe.close(() => resolve(true)));
-    probe.listen(port, "0.0.0.0");
-  });
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---------- tailscale ----------
 
@@ -194,19 +155,10 @@ function printInfo() {
 
 // ---------- servers ----------
 
-function serverEnv() {
-  return {
-    ...process.env,
-    PARALOG_DATA_DIR: dataDir,
-    PARALOG_PASSWORD: PASSWORD,
-    PARALOG_AUTH_SECRET: AUTH_SECRET,
-    HOSTNAME: "0.0.0.0",
-    PORT: String(port),
-  };
-}
+const serverEnv = (mode) => serverEnvironment({ mode, port, dataDir, password: PASSWORD, authSecret: AUTH_SECRET });
 
 function build() {
-  const built = spawnSync(process.execPath, [vp, "build"], { cwd: root, stdio: "inherit", env: serverEnv() });
+  const built = spawnSync(process.execPath, [vp, "build"], { cwd: root, stdio: "inherit", env: serverEnv("production") });
   if (built.status !== 0) throw new Error("Build failed.");
 }
 
@@ -217,19 +169,18 @@ async function launch(mode, { background }) {
     return null;
   }
   if (!fs.existsSync(markerPath)) throw new Error("No harness data yet. Run `vp run harness setup` first.");
-  // Whatever else owns the port would answer the readiness check in place of this server.
-  if (!await portAvailable()) throw new Error(`Port ${port} is in use by something the harness did not start. Stop it first.`);
+  if (!await portAvailable(port)) throw new Error(`Port ${port} is in use by something the harness did not start. Stop it first.`);
   if (mode === "preview") build();
 
   const log = path.join(dataDir, `${mode}.log`);
   const output = background ? fs.openSync(log, "w") : "inherit";
-  const args = mode === "preview" ? [path.join(root, "dist", "server", "main.js")] : [vp, "dev"];
+  const nodeEnv = mode === "preview" ? "production" : "development";
   // Its own process group, so `stop` ends the whole tree (vp starts the dev server as a child).
-  const child = spawn(process.execPath, args, {
+  const child = spawn(process.execPath, serverArguments(nodeEnv), {
     cwd: root,
     detached: true,
     stdio: background ? ["ignore", output, output] : ["ignore", "inherit", "inherit"],
-    env: { ...serverEnv(), NODE_ENV: mode === "preview" ? "production" : "development" },
+    env: serverEnv(nodeEnv),
   });
   if (background) {
     fs.closeSync(output);
@@ -255,15 +206,7 @@ async function serve(mode, { background }) {
     }
   }
 
-  let ready = false;
-  for (let attempt = 0; attempt < 360 && isAlive(child.pid); attempt += 1) {
-    if (await responds()) {
-      ready = true;
-      break;
-    }
-    await sleep(500);
-  }
-  if (!ready) {
+  if (!await waitUntilReady({ pid: child.pid, port, timeout: 180_000 })) {
     kill(child.pid);
     fs.rmSync(statePath, { force: true });
     if (interrupted) return;
@@ -279,18 +222,6 @@ async function serve(mode, { background }) {
   fs.rmSync(statePath, { force: true });
 }
 
-function kill(pid, signal = "SIGTERM") {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    try {
-      process.kill(pid, signal);
-    } catch {
-      // already gone
-    }
-  }
-}
-
 async function stop() {
   const state = runningServer();
   if (!state) {
@@ -298,9 +229,7 @@ async function stop() {
     console.log("No server running in this worktree.");
     return;
   }
-  kill(state.pid);
-  for (let attempt = 0; attempt < 50 && isAlive(state.pid); attempt += 1) await sleep(100);
-  if (isAlive(state.pid)) {
+  if (!await stopServer(state.pid)) {
     console.error(`Still running: ${state.pid}`);
     process.exitCode = 1;
     return;
@@ -317,7 +246,7 @@ async function status() {
     process.exitCode = 1;
     return;
   }
-  console.log(`${state.mode} server: ${(await responds()) ? "ready" : "starting"}`);
+  console.log(`${state.mode} server: ${(await responds(port)) ? "ready" : "starting"}`);
   printInfo();
 }
 

@@ -18,6 +18,11 @@ const nameCharacter = String.raw`[\p{L}\p{N}_-]`;
 const mentionPattern = new RegExp(`${boundary}([#@])([\\p{L}\\p{N}]${nameCharacter}*)`, "gu");
 const mentionBeingTypedPattern = new RegExp(`${boundary}([#@])(${nameCharacter}*)$`, "u");
 
+// The page listing the Entries that carry a Mention.
+export function mentionHref(kind: Mention["kind"], label: string) {
+  return `/${kind === "tag" ? "tags" : "people"}/${encodeURIComponent(label.normalize("NFC").toLocaleLowerCase())}`;
+}
+
 export function mentions(value: string): Mention[] {
   return [...value.matchAll(mentionPattern)].map((match) => {
     const from = (match.index ?? 0) + match[1].length;

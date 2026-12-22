@@ -39,6 +39,7 @@ import { useOpenDay } from "./journal/use-open-day";
 import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
 import { useSettings } from "./journal/use-settings";
+import { LoadBoundary } from "./load-boundary";
 import { useTheme } from "./journal/use-theme";
 import type { SaveState } from "@/lib/entry-session/types";
 import { BuildVersion } from "./journal/build-version";
@@ -373,6 +374,12 @@ export default function Journal() {
       autoFocus
     />
   );
+  // The buttons that act on the live editor do nothing without it; the Markdown source view needs none of it.
+  const editorFailed = <div className="editor-loading editor-failed" role="alert">
+    <p>The editor did not load. Your writing is safe.</p>
+    <button className="save-button" type="button" onClick={() => { void Promise.resolve(session.flush()).finally(() => location.reload()); }}>Reload</button>
+    <button className="text-button" type="button" onClick={() => setView("source")}>Write in Markdown source</button>
+  </div>;
   const rendered = (
     <article className="preview"><ReactMarkdown remarkPlugins={[remarkGfm, remarkJournalReferences]}>{markdownBody(entry.content) || "*Nothing here yet.*"}</ReactMarkdown></article>
   );
@@ -467,7 +474,7 @@ export default function Journal() {
                 <div className="tools-menu-divider" role="separator" />
               </>}
               <div className="tools-menu-heading">Entry tools</div>
-              <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); autoLocationAttemptedRef.current.add(selected); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country to metadata</small></span></button>
+              <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); autoLocationAttemptedRef.current.add(selected); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country as Entry properties</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); setAttachmentPicker("all"); }}><ToolbarIcon icon={AttachmentIcon} /><span><b>Add attachment</b><small>Upload a file or choose from your library</small></span></button>
               <button type="button" role="menuitem" disabled={outline.length === 0} onClick={() => { setShowOutline((value) => !value); setShowStats(false); setShowTools(false); }}><ToolbarIcon icon={OutlineIcon} /><span><b>Outline</b><small>{outline.length ? `${outline.length} ${outline.length === 1 ? "heading" : "headings"}` : "No headings yet"}</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); setShowRevisions(true); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
@@ -487,7 +494,7 @@ export default function Journal() {
           <button className="template-button" type="button" onClick={() => changeContent(entry.template)}>Start with your template →</button>
         )}
         <div className={`editor-frame ${loading ? "loading" : ""}`}>
-          {view === "preview" ? rendered : view === "source" ? sourceEditor : <Suspense fallback={<div className="editor-loading">Opening your page…</div>}><LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} /></Suspense>}
+          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LoadBoundary fallback={editorFailed}><Suspense fallback={<div className="editor-loading">Opening your page…</div>}><LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} /></Suspense></LoadBoundary>}
         </div>
         </div>
         <aside className="entry-context-column" aria-label="Daily activity and memories">

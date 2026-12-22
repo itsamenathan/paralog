@@ -9,7 +9,6 @@ import {
   normalizePropertyIcons,
   normalizePropertyKey,
   propertyIconName,
-  resolvePropertyIconsUpdate,
 } from "../../lib/property-icons.ts";
 import { propertyIconNode } from "../../lib/icons/property-icon-nodes.ts";
 
@@ -40,15 +39,6 @@ test("caps the number of stored overrides", () => {
   const supplied = {};
   for (let index = 0; index < MAX_PROPERTY_ICONS + 25; index += 1) supplied[`p${index}`] = "star";
   assert.equal(Object.keys(normalizePropertyIcons(supplied)).length, MAX_PROPERTY_ICONS);
-});
-
-test("keeps the current overrides when an update omits them", () => {
-  const current = { location: "globe" };
-  assert.equal(resolvePropertyIconsUpdate(current, undefined), current);
-});
-
-test("clears every override when an update supplies an empty map", () => {
-  assert.deepEqual(resolvePropertyIconsUpdate({ location: "globe" }, {}), {});
 });
 
 test("resolves an override ahead of the default, and the default ahead of the fallback", () => {
