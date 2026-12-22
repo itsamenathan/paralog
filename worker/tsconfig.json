@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "lib": ["webworker", "esnext"], "types": [] },
+  "include": ["**/*.ts"],
+  "exclude": []
+}

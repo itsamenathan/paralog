@@ -1,11 +1,8 @@
 // The offline device contract between the app and the service worker.
 //
-// `public/sw.js` is plain JavaScript with no build step, so it cannot import
-// this file and spells these values out itself. This file is the canonical
-// definition: every client module that needs one of them imports it from here,
-// and `tests/unit/offline-contract.test.mjs` loads the real service worker and
-// fails when it stops agreeing. Signing out leaves no readable journal text on
-// the device only while both sides agree.
+// Both sides import it, so they cannot disagree. Values that installed devices
+// already hold or listen for (cache names, the clear message) must keep working
+// for the worker they have now, which is replaced only after they next connect.
 
 // Every cache the app creates starts with this, so a clean-up by prefix reaches
 // them all.
@@ -14,6 +11,13 @@ export const CACHE_PREFIX = "paralog-";
 // The service worker's offline copies of journal responses (Entries, calendar
 // months, attachments). Names carry a version suffix after this prefix.
 export const RUNTIME_CACHE_PREFIX = `${CACHE_PREFIX}runtime`;
+
+// The app's own files, which hold nothing private. One cache per build.
+export const SHELL_CACHE_PREFIX = `${CACHE_PREFIX}shell`;
+
+// Where the build puts scripts and stylesheets. Their names change with their
+// content, so the service worker answers them from the device first.
+export const APP_FILES_PATH = "/_next/static/";
 
 // Set by the service worker on a cached copy served because the network failed,
 // so the app can tell it from a fresh answer.
@@ -36,7 +40,6 @@ export const NETWORK_FIRST_PATHS = [
   "/api/files",
   "/api/attachments",
   "/attachments/",
-  "/_next/",
 ] as const;
 
 // API route directories the service worker deliberately leaves alone: sign-in,

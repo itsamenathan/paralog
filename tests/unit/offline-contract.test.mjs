@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "vite-plus/test";
-import vm from "node:vm";
+import { serveOffline } from "../../worker/serve-offline.ts";
 import {
+  APP_FILES_PATH,
   CACHE_PREFIX,
   CLEAR_PRIVATE_MESSAGE,
   LIVE_STREAM_PATH,
@@ -13,59 +14,56 @@ import {
   UNCACHED_API_PATHS,
 } from "../../lib/offline-contract.ts";
 
-// The service worker is plain JavaScript with no build step, so it cannot import
-// the client's offline contract. Instead of comparing source text, this file
-// loads the real public/sw.js into a sandbox and drives it through its event
-// interface, so it fails whenever the service worker and the client disagree on
-// the offline marker header, the cache names, the clear message or which paths
-// are served network-first.
+// Drives the service worker's offline rules through its events, with an
+// in-memory Cache Storage and a network that can be taken away.
 
 const root = path.resolve(import.meta.dirname, "../..");
 const ORIGIN = "https://paralog.test";
+const EDITOR_CHUNK = `${APP_FILES_PATH}editor-abc123.js`;
+
+const keyOf = (request) => typeof request === "string" ? new URL(request, ORIGIN).href : request.url;
 
 function fakeCaches(network) {
   const stores = new Map();
-  const keyOf = (request) => typeof request === "string" ? new URL(request, ORIGIN).href : request.url;
   const store = (name) => {
     if (!stores.has(name)) stores.set(name, new Map());
     return stores.get(name);
   };
   return {
-    stores,
     keys: async () => [...stores.keys()],
     delete: async (name) => stores.delete(name),
-    match: async (request) => {
-      for (const entries of stores.values()) {
-        const found = entries.get(keyOf(request));
-        if (found) return found.clone();
-      }
-      return undefined;
+    open: async (name) => {
+      const entries = store(name);
+      return {
+        put: async (request, response) => { entries.set(keyOf(request), response); },
+        match: async (request) => entries.get(keyOf(request))?.clone(),
+        keys: async () => [...entries.keys()].map((url) => ({ url })),
+        delete: async (request) => entries.delete(keyOf(request)),
+        addAll: async (requests) => { for (const request of requests) entries.set(keyOf(request), await network(request)); },
+      };
     },
-    open: async (name) => ({
-      put: async (request, response) => { store(name).set(keyOf(request), response); },
-      match: async (request) => store(name).get(keyOf(request))?.clone(),
-      addAll: async (requests) => { for (const request of requests) store(name).set(keyOf(request), await network(request)); },
-    }),
   };
 }
 
-function loadServiceWorker() {
+function loadServiceWorker({ appFiles = [EDITOR_CHUNK], caches } = {}) {
   const listeners = {};
-  const state = { online: true };
-  const network = async () => {
+  const state = { online: true, requests: [], answer: () => "{}" };
+  const network = async (request) => {
+    const { pathname } = new URL(keyOf(request));
+    state.requests.push(pathname);
     if (!state.online) throw new TypeError("Failed to fetch");
-    return new Response("{}", { status: 200, headers: { "Content-Length": "2", "Content-Type": "application/json" } });
+    const body = state.answer(pathname);
+    return new Response(body, { status: 200, headers: { "Content-Length": String(body.length), "Content-Type": "application/json" } });
   };
-  const caches = fakeCaches(network);
-  const self = {
+  caches ??= fakeCaches(network);
+  serveOffline({
     location: { origin: ORIGIN },
     addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
     skipWaiting: async () => undefined,
-    clients: { claim: async () => undefined, matchAll: async () => [] },
-  };
-  const sandbox = { self, caches, fetch: network, Response, Headers, URL, Request, Promise, Set, Number, Error, Array };
-  vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(path.join(root, "public", "sw.js"), "utf8"), sandbox, { filename: "public/sw.js" });
+    clients: { claim: async () => undefined },
+    caches,
+    fetch: network,
+  }, appFiles);
 
   async function dispatch(type, event) {
     const waits = [];
@@ -75,14 +73,18 @@ function loadServiceWorker() {
     await Promise.all(waits);
     return { intercepted: answer !== undefined, answer };
   }
+  const get = (pathname, mode = "cors", headers = {}) => dispatch("fetch", { request: { method: "GET", url: `${ORIGIN}${pathname}`, mode, headers: new Headers(headers) } });
 
   return {
     caches,
     state,
-    install: () => dispatch("install", {}),
+    install: async () => { await dispatch("install", {}); await dispatch("activate", {}); },
     message: (data) => dispatch("message", { data }),
-    // A GET for `pathname` as the browser would make it for the page.
-    get: (pathname) => dispatch("fetch", { request: { method: "GET", url: `${ORIGIN}${pathname}`, mode: "cors", headers: new Headers() } }),
+    // A GET for `pathname` as the page would make it.
+    get,
+    range: (pathname) => get(pathname, "cors", { range: "bytes=0-1" }),
+    // Opening a page, as a link, the address bar or the installed app does.
+    open: async (pathname) => (await get(pathname, "navigate")).answer,
   };
 }
 
@@ -114,12 +116,62 @@ test("paths declared uncached are left to the network", async () => {
   }
 });
 
-test("the live change stream is never answered from a cache", async () => {
+test("the live change stream is left to the network", async () => {
+  assert.equal((await loadServiceWorker().get(LIVE_STREAM_PATH)).intercepted, false);
+});
+
+// Pages by what they hold, as the server would answer them.
+const pages = (pathname) => pathname === "/" ? "journal" : pathname === "/attachments" ? "attachments" : "{}";
+
+test("the first visit is enough to open the journal and its editor offline", async () => {
   const worker = loadServiceWorker();
-  const streamed = await worker.get(LIVE_STREAM_PATH);
-  assert.ok(streamed.intercepted);
+  worker.state.answer = pages;
+  await worker.install();
   worker.state.online = false;
-  await assert.rejects((await worker.get(LIVE_STREAM_PATH)).answer);
+  assert.equal(await (await worker.open("/")).text(), "journal");
+  assert.equal(await (await worker.open("/?date=2026-07-11")).text(), "journal", "a Day never opened before");
+  assert.equal(await (await (await worker.get(EDITOR_CHUNK)).answer).text(), "{}");
+});
+
+test("the installed app opens offline on the journal whatever page was open last", async () => {
+  const worker = loadServiceWorker();
+  worker.state.answer = () => "sign in";
+  await worker.install();
+  worker.state.answer = pages;
+  await worker.open("/?date=2026-07-11");
+  await worker.open("/attachments?entry=2026-07-11");
+  worker.state.online = false;
+  assert.equal(await (await worker.open("/")).text(), "journal", "neither the sign-in page nor Attachments");
+  assert.equal(await (await worker.open("/attachments")).text(), "attachments");
+  const elsewhere = await worker.open("/tags/never-opened");
+  assert.equal(elsewhere.headers.get("location"), `${ORIGIN}/`);
+});
+
+test("built files come from the device without asking the network, and a new version drops the old ones", async () => {
+  const worker = loadServiceWorker();
+  const runtime = await worker.caches.open(`${RUNTIME_CACHE_PREFIX}-v6`);
+  await runtime.put(`${APP_FILES_PATH}from-an-old-build.js`, new Response("old"));
+  await runtime.put("/api/entries?date=2026-07-11", new Response("kept"));
+  await worker.install();
+  worker.state.requests.length = 0;
+  await (await worker.get(EDITOR_CHUNK)).answer;
+  assert.deepEqual(worker.state.requests, []);
+
+  const newChunk = `${APP_FILES_PATH}editor-def456.js`;
+  await loadServiceWorker({ appFiles: [newChunk], caches: worker.caches }).install();
+  const stored = [];
+  for (const name of await worker.caches.keys()) stored.push(...(await (await worker.caches.open(name)).keys()).map(({ url }) => new URL(url).pathname));
+  assert.deepEqual(stored.filter((pathname) => pathname.startsWith("/_next/")), [newChunk]);
+  assert.ok(stored.includes("/api/entries"), "updating keeps the journal's offline copies");
+});
+
+test("a complete offline copy answers a request for part of a file, and large files are not kept", async () => {
+  const worker = loadServiceWorker();
+  worker.state.answer = (pathname) => "x".repeat(pathname.includes("large") ? 10 * 1024 * 1024 + 1 : 10);
+  for (const name of ["small", "large"]) await (await worker.get(`/attachments/${name}.mp4`)).answer;
+  worker.state.online = false;
+  assert.equal((await (await worker.range("/attachments/small.mp4")).answer).status, 200);
+  assert.equal((await (await worker.range("/attachments/large.mp4")).answer).type, "error");
 });
 
 test("every API route directory is either network-first or declared uncached, never both", () => {
@@ -151,7 +203,7 @@ test("the clear message removes every offline copy of the journal and leaves onl
 });
 
 test("the client names the offline contract only in lib/offline-contract.ts", () => {
-  const literals = [OFFLINE_RESPONSE_HEADER, RUNTIME_CACHE_PREFIX, CLEAR_PRIVATE_MESSAGE];
+  const literals = [OFFLINE_RESPONSE_HEADER, RUNTIME_CACHE_PREFIX, CLEAR_PRIVATE_MESSAGE, APP_FILES_PATH];
   const found = [];
   const visit = (directory) => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -163,6 +215,6 @@ test("the client names the offline contract only in lib/offline-contract.ts", ()
       }
     }
   };
-  for (const directory of ["app", "client", "components", "lib", "server"]) visit(path.join(root, directory));
+  for (const directory of ["app", "client", "components", "lib", "server", "worker"]) visit(path.join(root, directory));
   assert.deepEqual(found, []);
 });
