@@ -1,3 +1,4 @@
+import { mentionHref } from "@/lib/entry-text";
 import type { ReferenceSummary } from "./types";
 
 export function ReferencesWidget({ references, kind }: {
@@ -12,7 +13,7 @@ export function ReferencesWidget({ references, kind }: {
     <div className="tag-heading"><p className="eyebrow">{collection.toUpperCase()}</p></div>
     <div className="tag-cloud">
       {references.map((reference) => <a
-        href={`/${collection}/${encodeURIComponent(reference.name.normalize("NFC").toLocaleLowerCase())}`}
+        href={mentionHref(kind, reference.name)}
         key={reference.name}
         style={{ "--tag-weight": String(reference.count / largest) } as React.CSSProperties}
         aria-label={`${marker}${reference.name}, ${reference.count} ${reference.count === 1 ? "entry" : "entries"}`}

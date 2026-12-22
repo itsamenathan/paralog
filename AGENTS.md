@@ -100,6 +100,7 @@ Each worktree gets its own throwaway `./data` holding a fictional journal (about
 - While it runs, the server is also published over https on the tailnet at `https://<machine>.<tailnet>.ts.net:<port + 10000>` (printed at start; `HARNESS_HTTPS=0` skips it; needs `sudo tailscale set --operator=$USER` once). Use it for the installed PWA and phone testing.
 - `stop` ends this worktree's server and removes its https address. `status` and `info` print the URL, password and **Import** sample.
 - `vp run import .test-data/sample-import --dry-run` tries the **Import** on seeded clutter (hidden files, an undated name, an impossible date, a **Day** that already has an **Entry**).
+- Scripts that start the server share `scripts/app-server.mjs` (port check, environment, readiness, stopping the whole process tree).
 - A feature isn't done until you can see it in this data: add what it needs to `scripts/harness-seed.ts`.
 
 ## Storage invariants
@@ -120,6 +121,7 @@ Each worktree gets its own throwaway `./data` holding a fictional journal (about
 
 - Traces go through the OpenTelemetry SDK (`server/telemetry.ts`) to the ClickStack OTLP/HTTP collector. Configuration is the standard `OTEL_*` environment variables; with no endpoint set the SDK stays off.
 - Log through `lib/log.ts`, not `console`. It writes JSON lines to stdout (Docker and the host collector read them) and adds `trace_id`/`span_id` inside a request. SDK log export is off unless `OTEL_LOGS_EXPORTER` is set, because the host collector already ships stdout and exporting both stores every line twice.
+- Call other services with `outboundFetch` from `lib/outbound.ts`, not `fetch`, so the request shows in the trace without its address.
 - Never hard-code or commit the ingestion key; it lives in OpenBao `prod/observability` (`HYPERDX_INGESTION_KEY`).
 
 ## UI conventions

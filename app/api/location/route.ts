@@ -1,3 +1,4 @@
+import { outboundFetch } from "@/lib/outbound";
 import { guard } from "@/lib/request";
 
 type NominatimAddress = {
@@ -31,7 +32,7 @@ export const GET = guard("api", async (request) => {
     endpoint.searchParams.set("lon", String(longitude));
     endpoint.searchParams.set("zoom", "10");
     endpoint.searchParams.set("addressdetails", "1");
-    const response = await fetch(endpoint, {
+    const response = await outboundFetch("Geocoding", endpoint, {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
       headers: {

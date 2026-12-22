@@ -79,7 +79,7 @@ export function SettingsDialog({
         onWidgetSettingsChange={(widgetSettings) => onChange({ ...settings, widgetSettings })}
       />
       <label className="toggle-setting"><input type="checkbox" checked={settings.autoSave} onChange={(event) => onChange({ ...settings, autoSave: event.target.checked })} /><span><b>Automatically save entries</b><small>Save after you pause typing. You can always save immediately with Ctrl+S or Cmd+S.</small></span></label>
-      <label className="toggle-setting"><input type="checkbox" checked={settings.autoLocation} onChange={(event) => onChange({ ...settings, autoLocation: event.target.checked })} /><span><b>Add location to new entries</b><small>When you begin writing on an empty day, request your location and add the nearest city, state, and country to its metadata.</small></span></label>
+      <label className="toggle-setting"><input type="checkbox" checked={settings.autoLocation} onChange={(event) => onChange({ ...settings, autoLocation: event.target.checked })} /><span><b>Add location to new entries</b><small>When you begin writing on an empty day, request your location and add the nearest city, state, and country as Entry properties.</small></span></label>
       <label className="toggle-setting"><input type="checkbox" checked={settings.vimMode} onChange={(event) => onChange({ ...settings, vimMode: event.target.checked })} /><span><b>Vim keybindings</b><small>Enable Normal, Insert, and Visual modes in the Live Preview editor on desktop. Mobile always uses standard editing.</small></span></label>
       <NotificationPreferences settings={settings} onChange={onChange} />
       <section className="maintenance-settings">

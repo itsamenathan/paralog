@@ -1,52 +1,17 @@
 import "./pinned-node.mjs";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import process from "node:process";
+import { isAlive, kill, portAvailable, readJson, responds, serverArguments, serverEnvironment, stopServer, waitUntilReady } from "./app-server.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const statePath = path.join(root, ".paralog-test-server.json");
 const outputPath = path.join(root, ".paralog-test-server.log");
 const errorPath = path.join(root, ".paralog-test-server.error.log");
-const productionServer = path.join(root, "dist", "server", "main.js");
 const command = process.argv[2];
 
-function readState() {
-  try {
-    return JSON.parse(fs.readFileSync(statePath, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function isAlive(pid) {
-  if (!Number.isInteger(pid)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function portAvailable(port) {
-  return new Promise((resolve) => {
-    const probe = net.createServer();
-    probe.once("error", () => resolve(false));
-    probe.once("listening", () => probe.close(() => resolve(true)));
-    probe.listen(port, "0.0.0.0");
-  });
-}
-
-async function responds(port) {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(1_000) });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
+const readState = () => readJson(statePath);
 
 async function start() {
   const current = readState();
@@ -61,11 +26,7 @@ async function start() {
   const defaultPassword = !process.env.PARALOG_TEST_PASSWORD;
   const password = process.env.PARALOG_TEST_PASSWORD || "paralog";
   const dataDir = path.resolve(process.env.PARALOG_TEST_DATA_DIR || path.join(root, ".test-data"));
-  if (!fs.existsSync(productionServer)) {
-    throw new Error("Production build not found. Run `vp build` first.");
-  }
-  // Another server on this port would answer the readiness probe below and make
-  // a failed start look successful, sending test traffic at its journal.
+  const args = serverArguments("production");
   if (!await portAvailable(port)) {
     throw new Error(`Port ${port} is already in use, so the test server cannot serve ${dataDir}. Stop whatever owns the port, or set PARALOG_TEST_PORT to a free one.`);
   }
@@ -73,37 +34,33 @@ async function start() {
   fs.mkdirSync(dataDir, { recursive: true });
   const output = fs.openSync(outputPath, "a");
   const error = fs.openSync(errorPath, "a");
-  const child = spawn(process.execPath, [productionServer], {
+  const child = spawn(process.execPath, args, {
     cwd: root,
     detached: true,
     windowsHide: true,
     stdio: ["ignore", output, error],
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      HOSTNAME: "0.0.0.0",
-      PORT: String(port),
-      PARALOG_DATA_DIR: dataDir,
-      PARALOG_PASSWORD: password,
-      PARALOG_AUTH_SECRET: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-local-test-secret-not-for-production",
-    },
+    env: serverEnvironment({
+      mode: "production",
+      port,
+      dataDir,
+      password,
+      authSecret: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-local-test-secret-not-for-production",
+    }),
   });
   child.unref();
   fs.closeSync(output);
   fs.closeSync(error);
   fs.writeFileSync(statePath, JSON.stringify({ pid: child.pid, port, defaultPassword, startedAt: new Date().toISOString() }, null, 2));
 
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    if (!isAlive(child.pid)) break;
-    if (await responds(port) && isAlive(child.pid)) {
-      console.log(`Paralog test server is running at http://localhost:${port}`);
-      console.log(`Data directory: ${dataDir}`);
-      console.log(`Password: ${password}`);
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+  if (await waitUntilReady({ pid: child.pid, port, timeout: 30_000 })) {
+    console.log(`Paralog test server is running at http://localhost:${port}`);
+    console.log(`Data directory: ${dataDir}`);
+    console.log(`Password: ${password}`);
+    return;
   }
 
+  // A server that is slow rather than dead would otherwise keep the port with nothing left to stop it.
+  kill(child.pid);
   fs.rmSync(statePath, { force: true });
   throw new Error(`Test server failed to start. See ${errorPath}`);
 }
@@ -116,15 +73,7 @@ async function stop() {
     return;
   }
 
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(state.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-  } else {
-    try {
-      process.kill(-state.pid, "SIGTERM");
-    } catch {
-      process.kill(state.pid, "SIGTERM");
-    }
-  }
+  if (!await stopServer(state.pid)) throw new Error(`The test server is still running: ${state.pid}`);
   fs.rmSync(statePath, { force: true });
   console.log("Paralog test server stopped.");
 }
@@ -155,22 +104,17 @@ async function serve(mode = "development") {
   fs.mkdirSync(dataDir, { recursive: true });
 
   const port = Number.parseInt(process.env.PARALOG_TEST_PORT || "3000", 10);
-  if (mode === "production" && !fs.existsSync(productionServer)) {
-    throw new Error("Production build not found. Run `vp build` first.");
-  }
-  const child = spawn(process.execPath, mode === "production" ? [productionServer] : [path.join(root, "node_modules", "vite-plus", "bin", "vp"), "dev"], {
+  const child = spawn(process.execPath, serverArguments(mode), {
     cwd: root,
     windowsHide: true,
     stdio: "inherit",
-    env: {
-      ...process.env,
-      NODE_ENV: mode,
-      HOSTNAME: "0.0.0.0",
-      PORT: String(port),
-      PARALOG_DATA_DIR: dataDir,
-      PARALOG_PASSWORD: process.env.PARALOG_TEST_PASSWORD || "paralog",
-      PARALOG_AUTH_SECRET: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-e2e-secret-not-for-production",
-    },
+    env: serverEnvironment({
+      mode,
+      port,
+      dataDir,
+      password: process.env.PARALOG_TEST_PASSWORD || "paralog",
+      authSecret: process.env.PARALOG_TEST_AUTH_SECRET || "paralog-e2e-secret-not-for-production",
+    }),
   });
   const stop = (signal) => {
     if (!child.killed) child.kill(signal);

@@ -1,4 +1,5 @@
 import * as oauth from "oauth4webapi";
+import { outboundFetch } from "@/lib/outbound";
 import { redirectUri, type OidcConfig, type OidcPending } from "@/lib/oidc";
 
 // Every call to the provider goes through oauth4webapi, which checks discovery,
@@ -9,11 +10,13 @@ const DISCOVERY_TTL_MS = 60 * 60 * 1000;
 const discovered = new Map<string, { server: oauth.AuthorizationServer; at: number }>();
 const jwks: oauth.JWKSCacheInput = {};
 
+const providerFetch = (url: string, init: oauth.CustomFetchOptions<string, URLSearchParams | undefined>) => outboundFetch("Sign-in provider", url, init as RequestInit);
+
 // Plain HTTP is accepted only for a provider on this machine, which is how the tests run one.
 function requestOptions(config: OidcConfig) {
   const { protocol, hostname } = new URL(config.issuer);
   const local = protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-  return { [oauth.allowInsecureRequests]: local, signal: AbortSignal.timeout(10_000) };
+  return { [oauth.allowInsecureRequests]: local, signal: AbortSignal.timeout(10_000), [oauth.customFetch]: providerFetch };
 }
 
 const client = (config: OidcConfig): oauth.Client => ({ client_id: config.clientId });

@@ -1,5 +1,6 @@
 import type { DayProvider, PhotoLocation } from './day-activity-types';
 import { isRealDate, shiftDate } from './iso-date.ts';
+import { outboundFetch } from './outbound.ts';
 import { PHOTO_LOCATION_PARTS } from './photo-location.ts';
 
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -76,7 +77,7 @@ export function immichWebUrl(env: Record<string, string | undefined> = process.e
 async function request(path: string, init?: RequestInit) {
   const current = config();
   if (!current) throw new Error('Immich is not configured.');
-  return fetch(`${current.baseUrl}${path}`, {
+  return outboundFetch('Immich', `${current.baseUrl}${path}`, {
     ...init,
     cache: 'no-store',
     headers: { ...init?.headers, 'x-api-key': current.apiKey },
