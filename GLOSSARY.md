@@ -38,6 +38,10 @@ _Avoid_: Post, note, journal file, record
 The one-time act of bringing existing dated Markdown writing into the journal so each piece becomes the **Entry** for its **Day**. It is not an ongoing way to create **Entries**.
 _Avoid_: Sync, hand-placing files
 
+**Reindex**:
+A repair the **Owner** runs from Settings that rebuilds what the journal knows about its **Entries** and **Attachments** from the Markdown files on disk. It never changes existing writing, but it also brings in dated files that are not **Entries** yet. **Import** is the way to bring in writing on purpose.
+_Avoid_: Rescan, rebuild indexes, sync
+
 **Save format**:
 The pattern the **Owner** sets to decide where a newly created **Entry** is stored. Changing it never moves **Entries** that already exist.
 _Avoid_: Path template, filename format
@@ -71,6 +75,10 @@ _Avoid_: Reference, link
 **Attachment**:
 A photo or document the user adds to an **Entry**, kept with the journal and linked from the **Entry**'s text. It is not the same as a **Day photo**.
 _Avoid_: Upload, media, file
+
+**Entry excerpt**:
+The opening of an **Entry** as plain text, with its **Entry properties** and Markdown symbols removed, shown wherever an **Entry** is listed rather than opened, such as a **Memory**, a search result, or a **Mention**'s page.
+_Avoid_: Snippet, preview, summary
 
 ### Editing
 
@@ -111,7 +119,7 @@ _Avoid_: Skin, color scheme, mode
 ### Looking back
 
 **Memory**:
-An earlier **Entry**, shown as a short excerpt so the user can revisit it.
+An earlier **Entry**, shown as an **Entry excerpt** so the user can revisit it.
 _Avoid_: Flashback, past post, archive
 
 **On this day**:

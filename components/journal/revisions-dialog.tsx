@@ -15,8 +15,8 @@ export function RevisionsDialog({
 }) {
   return <div className="modal-backdrop" role="presentation" onClick={onClose}>
     <section className="revisions-panel" role="dialog" aria-modal="true" aria-labelledby="revisions-title" onClick={(event) => event.stopPropagation()}>
-      <div className="settings-title"><div><p className="eyebrow">ENTRY HISTORY</p><h2 id="revisions-title">Previous versions</h2></div><button type="button" onClick={onClose} aria-label="Close versions">×</button></div>
-      {loading ? <p className="panel-empty">Loading versions…</p> : revisions.length === 0 ? <p className="panel-empty">No previous versions yet. Paralog creates one when saved content changes.</p> : <div className="revision-list">
+      <div className="settings-title"><div><p className="eyebrow">ENTRY</p><h2 id="revisions-title">Revisions</h2></div><button type="button" onClick={onClose} aria-label="Close revisions">×</button></div>
+      {loading ? <p className="panel-empty">Loading revisions…</p> : revisions.length === 0 ? <p className="panel-empty">No revisions yet. Paralog creates one when saved content changes.</p> : <div className="revision-list">
         {revisions.map((revision, index) => <article key={revision.id}>
           <div className="revision-meta">
             <strong>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(revision.createdAt))}</strong>
@@ -26,7 +26,7 @@ export function RevisionsDialog({
           </div>
           <details open={index === 0}>
             <summary>View changes</summary>
-            <div className="revision-diff" aria-label="Changes made after this version">
+            <div className="revision-diff" aria-label="Changes made after this revision">
               {revision.diff.lines.map((line, lineIndex) => line.type === "skip"
                 ? <div className="diff-skip" key={`${revision.id}-line-${lineIndex}`}>⋯ {line.count} unchanged {line.count === 1 ? "line" : "lines"}</div>
                 : <div className={`diff-line diff-${line.type}`} aria-label={`${line.type === "added" ? "Added" : line.type === "removed" ? "Removed" : "Unchanged"}: ${line.text || "blank line"}`} key={`${revision.id}-line-${lineIndex}`}>
@@ -34,7 +34,7 @@ export function RevisionsDialog({
                 </div>)}
             </div>
           </details>
-          <button type="button" onClick={() => onRestore(revision.id)}>Restore this version</button>
+          <button type="button" onClick={() => onRestore(revision.id)}>Restore this revision</button>
         </article>)}
       </div>}
     </section>

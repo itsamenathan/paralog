@@ -29,9 +29,9 @@ export function SettingsDialog({
   const [reindexMessage, setReindexMessage] = useState("");
 
   async function reindex() {
-    if (!online || reindexState === "running" || !window.confirm("Rebuild all derived indexes from your Markdown files? Journal entries and attachments will not be changed.")) return;
+    if (!online || reindexState === "running" || !window.confirm("Reindex from your Markdown files? Existing entries and attachments will not be changed, but dated Markdown files in the data directory that are not entries yet will be added.")) return;
     setReindexState("running");
-    setReindexMessage("Rebuilding indexes…");
+    setReindexMessage("Reindexing…");
     try {
       const response = await fetch("/api/maintenance/reindex", { method: "POST" });
       if (!response.ok) throw new Error("Reindex failed");
@@ -40,7 +40,7 @@ export function SettingsDialog({
       setReindexMessage(`Indexed ${result.entriesIndexed} ${result.entriesIndexed === 1 ? "entry" : "entries"} and discovered ${result.attachmentsDiscovered} ${result.attachmentsDiscovered === 1 ? "attachment" : "attachments"} in ${result.durationMs} ms.`);
     } catch {
       setReindexState("error");
-      setReindexMessage("Could not rebuild indexes. Your journal files were not changed.");
+      setReindexMessage("Could not reindex. Your journal files were not changed.");
     }
   }
 
@@ -66,8 +66,8 @@ export function SettingsDialog({
       <label className="toggle-setting"><input type="checkbox" checked={settings.vimMode} onChange={(event) => onChange({ ...settings, vimMode: event.target.checked })} /><span><b>Vim keybindings</b><small>Enable Normal, Insert, and Visual modes in the Live Preview editor on desktop. Mobile always uses standard editing.</small></span></label>
       <NotificationPreferences settings={settings} onChange={onChange} />
       <section className="maintenance-settings">
-        <div><p className="eyebrow">DATA MAINTENANCE</p><h3>Rebuild indexes</h3><p>Rescan the data directory: dated Markdown files are added as entries, and attachments, hashtags, and people are refreshed. Journal files and uploads are never modified.</p></div>
-        <button type="button" disabled={!online || reindexState === "running"} onClick={() => void reindex()}>{reindexState === "running" ? "Rebuilding…" : "Rebuild indexes"}</button>
+        <div><p className="eyebrow">DATA MAINTENANCE</p><h3>Reindex</h3><p>Rescan the data directory: dated Markdown files are added as entries, and attachments, hashtags, and people are refreshed. Journal files and uploads are never modified.</p></div>
+        <button type="button" disabled={!online || reindexState === "running"} onClick={() => void reindex()}>{reindexState === "running" ? "Reindexing…" : "Reindex"}</button>
         {reindexMessage && <p className={`maintenance-message ${reindexState}`} role="status">{reindexMessage}</p>}
       </section>
       <BuildVersion className="build-version settings-version" />
