@@ -22,7 +22,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkJournalReferences } from "@/lib/markdown-references";
 import { entryOutline } from "@/lib/entry-text";
-import { markdownBody, setLocationFrontMatter } from "@/lib/front-matter";
+import { markdownBody } from "@/lib/front-matter";
 import { entryMap, type CalendarEntry } from "@/lib/calendar-entries";
 import { entryOwnWords } from "@/lib/entry-session/types";
 import type { DayPhoto } from "@/lib/day-activity-types";
@@ -39,6 +39,7 @@ import { SettingsDialog } from "./journal/settings-dialog";
 import { unsubscribeCurrentDevice } from "./journal/notification-preferences";
 import { useDayContext } from "./journal/use-day-context";
 import { useOnThisDayPhotos } from "./journal/use-on-this-day-photos";
+import { useEntryLocation } from "./journal/use-entry-location";
 import { useEntrySession } from "./journal/use-entry-session";
 import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
@@ -105,14 +106,6 @@ function keepSourceCursorVisible(textarea: HTMLTextAreaElement) {
   });
 }
 
-function currentPosition() {
-  return new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, {
-    enableHighAccuracy: false,
-    maximumAge: 10 * 60 * 1000,
-    timeout: 15_000,
-  }));
-}
-
 export default function Journal() {
   const today = useMemo(() => iso(new Date()), []);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -148,8 +141,7 @@ export default function Journal() {
   const [showAllMemories, setShowAllMemories] = useState(false);
   const [attachmentPicker, setAttachmentPicker] = useState<"all" | "image" | null>(null);
   const { dark, setDark } = useTheme();
-  const [locationState, setLocationState] = useState<"idle" | "locating" | "looking-up" | "added" | "error">("idle");
-  const [locationMessage, setLocationMessage] = useState("");
+  const { locationState, locationMessage, addLocation } = useEntryLocation(session, selected);
   const sourceEditorRef = useRef<HTMLTextAreaElement | null>(null);
   const liveEditorRef = useRef<LiveMarkdownEditorHandle | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -380,19 +372,11 @@ export default function Journal() {
   }, [session, today]);
 
   useEffect(() => {
-    setLocationState("idle");
-    setLocationMessage("");
     setShowAllMemories(false);
+    // Back and Forward can change the Day behind these, and both act on one Day.
+    setShowRevisions(false);
+    setAttachmentPicker(null);
   }, [selected]);
-
-  useEffect(() => {
-    if (locationState !== "added") return;
-    const timer = window.setTimeout(() => {
-      setLocationState("idle");
-      setLocationMessage("");
-    }, 4_000);
-    return () => window.clearTimeout(timer);
-  }, [locationState]);
 
   useEffect(() => { setOpenPhoto(null); }, [selected]);
 
@@ -496,63 +480,31 @@ export default function Journal() {
     return response.json();
   }
 
-  function appendAttachments(markdown: string[]) {
+  function appendAttachments(date: string, markdown: string[]) {
     if (!markdown.length) return;
-    const prefix = entry.content && !entry.content.endsWith("\n") ? "\n" : "";
-    changeContent(`${entry.content}${prefix}${markdown.join("\n")}\n`);
-  }
-
-  async function addLocation(automatic = false) {
-    autoLocationAttemptedRef.current.add(session.getState().date);
-    if (!window.isSecureContext || !("geolocation" in navigator)) {
-      setLocationState("error");
-      setLocationMessage(`${automatic ? "Couldn’t add location automatically. " : ""}Location requires HTTPS and a browser with location access.`);
-      return;
-    }
-    if (!navigator.onLine) {
-      setLocationState("error");
-      setLocationMessage(`${automatic ? "Couldn’t add location automatically. " : ""}Connect to the internet to look up your location.`);
-      return;
-    }
-    setLocationState("locating");
-    setLocationMessage(automatic ? "Adding location to this new entry…" : "Requesting your device location…");
-    try {
-      const position = await currentPosition();
-      setLocationState("looking-up");
-      setLocationMessage("Finding the nearest city…");
-      const query = new URLSearchParams({ latitude: String(position.coords.latitude), longitude: String(position.coords.longitude) });
-      const response = await fetch(`/api/location?${query}`, { cache: "no-store" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Location lookup failed.");
-      changeContent(setLocationFrontMatter(session.getState().entry.content, result.label));
-      setLocationState("added");
-      setLocationMessage(result.label);
-    } catch (error) {
-      const geolocationError = error as GeolocationPositionError;
-      const message = geolocationError.code === 1
-        ? "Location permission was denied. Allow it in your browser’s site settings and try again."
-        : error instanceof Error ? error.message : "Location lookup failed.";
-      setLocationState("error");
-      setLocationMessage(`${automatic ? "Couldn’t add location automatically. " : ""}${message}`);
-    }
+    session.amend(date, (content) => `${content}${content && !content.endsWith("\n") ? "\n" : ""}${markdown.join("\n")}\n`);
   }
 
   async function openRevisions() {
+    const date = selected;
     setShowRevisions(true);
     setRevisionsLoading(true);
     try {
-      const response = await fetch(`/api/revisions?date=${selected}`, { cache: "no-store" });
-      if (response.ok) setRevisions((await response.json()).revisions);
+      const response = await fetch(`/api/revisions?date=${date}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const { revisions: loaded } = await response.json();
+      if (session.getState().date === date) setRevisions(loaded);
     } finally {
       setRevisionsLoading(false);
     }
   }
 
   async function restoreRevision(id: number) {
-    const response = await fetch(`/api/revisions/${id}?date=${selected}`, { cache: "no-store" });
+    const date = selected;
+    const response = await fetch(`/api/revisions/${id}?date=${date}`, { cache: "no-store" });
     if (!response.ok) return;
     const revision = await response.json();
-    changeContent(revision.content);
+    session.amend(date, () => revision.content);
     setShowRevisions(false);
   }
 
@@ -739,7 +691,7 @@ export default function Journal() {
                 <div className="tools-menu-divider" role="separator" />
               </>}
               <div className="tools-menu-heading">Entry tools</div>
-              <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country to metadata</small></span></button>
+              <button type="button" role="menuitem" disabled={!online || locationState === "locating" || locationState === "looking-up"} onClick={() => { setShowTools(false); autoLocationAttemptedRef.current.add(selected); void addLocation(); }}><ToolbarIcon icon={LocationIcon} /><span><b>{locationState === "locating" ? "Locating…" : locationState === "looking-up" ? "Finding city…" : "Add location"}</b><small>Add city, state, and country to metadata</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); setAttachmentPicker("all"); }}><ToolbarIcon icon={AttachmentIcon} /><span><b>Add attachment</b><small>Upload a file or choose from your library</small></span></button>
               <button type="button" role="menuitem" disabled={outline.length === 0} onClick={() => { setShowOutline((value) => !value); setShowStats(false); setShowTools(false); }}><ToolbarIcon icon={OutlineIcon} /><span><b>Outline</b><small>{outline.length ? `${outline.length} ${outline.length === 1 ? "heading" : "headings"}` : "No headings yet"}</small></span></button>
               <button type="button" role="menuitem" onClick={() => { setShowTools(false); openRevisions(); }}><ToolbarIcon icon={HistoryIcon} /><span><b>Revisions</b><small>Review and restore earlier saves</small></span></button>
@@ -759,7 +711,7 @@ export default function Journal() {
           <button className="template-button" type="button" onClick={() => changeContent(entry.template)}>Start with your template →</button>
         )}
         <div className={`editor-frame ${loading ? "loading" : ""}`}>
-          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} entryDate={selected} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
+          {view === "preview" ? rendered : view === "source" ? sourceEditor : <LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} />}
         </div>
         </div>
         <aside className="entry-context-column" aria-label="Daily activity and memories">
@@ -795,7 +747,7 @@ export default function Journal() {
         onRestore={restoreRevision}
       />}
 
-      <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={appendAttachments} onBeforeNavigate={flushBeforeNavigating} />
+      <AttachmentPicker open={attachmentPicker !== null} mode={attachmentPicker || "all"} entryDate={selected} online={online} onClose={() => setAttachmentPicker(null)} onInsert={(markdown) => appendAttachments(selected, markdown)} onBeforeNavigate={flushBeforeNavigating} />
 
       {openPhoto && <PhotoLightbox
         photo={openPhoto}

@@ -2,7 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { closeBrackets, autocompletion, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
+import { defaultKeymap, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
 import { bracketMatching, defaultHighlightStyle, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { lintKeymap } from "@codemirror/lint";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -10,6 +10,7 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
 import { vim } from "@replit/codemirror-vim";
 import { continueMarkdownList, exitEmptyMarkdownBlock, externalDocumentChange, keepMobileCursorVisible } from "@/lib/editor/commands";
+import { entryHistory, finishOpeningEntry, openEntry } from "@/lib/editor/open-entry";
 import { toggleInlineMarkup, toggleLink, wrapSelectionOnInput, type InlineMarkup } from "@/lib/editor/markup";
 import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } from "@/lib/editor/live-preview";
 import { mentionBeingTyped } from "@/lib/entry-text";
@@ -33,7 +34,11 @@ export type LiveMarkdownEditorProps = {
   markdown: string;
   onChange: (markdown: string) => void;
   onUpload: (file: File) => Promise<AttachmentSummary | null>;
+  // Attachments whose upload finished after this editor moved on from the Day.
+  onLateUpload: (date: string, markdown: string[]) => void;
   entryDate: string;
+  // The Entry is still being read, so its text may yet be replaced.
+  loading: boolean;
   online: boolean;
   template: string;
   jumpToLine: number | null;
@@ -76,12 +81,12 @@ function initialCursorAnchor(markdown: string, placement: EntryCursorPlacement) 
   return 0;
 }
 
-// Based on CodeMirror's `basicSetup`, with journaling-friendly undo grouping.
+// Based on CodeMirror's `basicSetup`, with undo history kept per Entry.
 // Line numbers and fold markers are left out because the editor never shows a
 // gutter, and column selection because an Alt-drag starts it by accident.
 const editorSetup = [
   highlightSpecialChars(),
-  history({ newGroupDelay: 1000 }),
+  entryHistory(),
   drawSelection(),
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
@@ -105,7 +110,7 @@ const editorSetup = [
   ]),
 ];
 
-const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEditorProps>(function LiveMarkdownEditor({ markdown: value, onChange, onUpload, entryDate, online, template, jumpToLine, onJumpHandled, vimMode, entryCursorPlacement, tags, people, onBeforeAttachmentNavigation, propertyIcons, onPropertyIconChange }, ref) {
+const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEditorProps>(function LiveMarkdownEditor({ markdown: value, onChange, onUpload, onLateUpload, entryDate, loading, online, template, jumpToLine, onJumpHandled, vimMode, entryCursorPlacement, tags, people, onBeforeAttachmentNavigation, propertyIcons, onPropertyIconChange }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const vimCompartment = useRef(new Compartment());
@@ -113,6 +118,12 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   const onChangeRef = useRef(onChange);
   const onUploadRef = useRef(onUpload);
   const externalUpdate = useRef(false);
+  const onLateUploadRef = useRef(onLateUpload);
+  // The Day whose Entry the editor holds, whether its text has finished loading,
+  // and whether the Owner has already typed or moved the cursor in it.
+  const shownDate = useRef(entryDate);
+  const opening = useRef(true);
+  const touched = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuItemsRef = useRef<SuggestionMenuItem[]>([]);
   const menuIndexRef = useRef(0);
@@ -136,6 +147,7 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   propertyIconsRef.current = propertyIcons;
   onChangeRef.current = onChange;
   onUploadRef.current = onUpload;
+  onLateUploadRef.current = onLateUpload;
 
   const selectMenuIndex = (index: number) => {
     menuIndexRef.current = index;
@@ -148,13 +160,16 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
   async function insertUploads(files: File[], position?: number) {
     const view = editor.current;
     if (!view || files.length === 0) return;
+    const date = shownDate.current;
     setUploading(true);
     setUploadError("");
     try {
       const uploads = (await Promise.all(files.map((file) => onUploadRef.current(file)))).filter((result): result is AttachmentSummary => Boolean(result));
       const results = uploads.map(attachmentMarkdown);
       if (results.length === 0) throw new Error("Upload failed");
-      insertMarkdown(results, position);
+      // The Owner can open another Day, or leave Live Preview, while files upload.
+      if (editor.current !== view || shownDate.current !== date) onLateUploadRef.current(date, results);
+      else insertMarkdown(results, position);
     } catch {
       setUploadError("Could not upload attachment");
     } finally {
@@ -271,12 +286,14 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
         Prec.high(editorEvents),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !externalUpdate.current) onChangeRef.current(update.state.doc.toString());
+          if (!externalUpdate.current && (update.docChanged || update.selectionSet)) touched.current = true;
           if (update.docChanged || update.selectionSet) {
             const selection = update.state.selection.main;
             setHasSelection(!selection.empty);
             const line = update.state.doc.lineAt(selection.head);
             const beforeCursor = line.text.slice(0, selection.head - line.from);
-            if (selection.empty) {
+            // Opening an Entry that ends in a Mention is not typing one.
+            if (selection.empty && !(externalUpdate.current && opening.current)) {
               const slashMatch = beforeCursor.match(/^\/([a-z-]*)$/i);
               setSlashQuery(slashMatch?.[1].toLowerCase() ?? null);
               const mention = slashMatch ? null : mentionBeingTyped(beforeCursor);
@@ -361,11 +378,21 @@ const LiveMarkdownEditor = forwardRef<LiveMarkdownEditorHandle, LiveMarkdownEdit
     const view = editor.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current === value) return;
+    const cursor = initialCursorAnchor(value, cursorPlacementRef.current);
     externalUpdate.current = true;
-    view.dispatch({ changes: externalDocumentChange(current, value), scrollIntoView: false });
+    if (shownDate.current !== entryDate) {
+      shownDate.current = entryDate;
+      opening.current = true;
+      touched.current = false;
+      setPickerMode(null);
+      openEntry(view, value, cursor);
+    } else if (current !== value) {
+      if (opening.current) finishOpeningEntry(view, value, touched.current ? null : cursor);
+      else view.dispatch({ changes: externalDocumentChange(current, value), scrollIntoView: false });
+    }
     externalUpdate.current = false;
-  }, [value]);
+    if (!loading) opening.current = false;
+  }, [value, entryDate, loading]);
 
   useEffect(() => {
     const view = editor.current;

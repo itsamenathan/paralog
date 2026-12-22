@@ -7,6 +7,8 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { entryMap, mergeCalendarEntries } from "../lib/calendar-entries.ts";
 import { exitEmptyMarkdownBlock, externalDocumentChange } from "../lib/editor/commands.ts";
+import { entryHistory, finishOpeningEntry, openEntry } from "../lib/editor/open-entry.ts";
+import { redo, undo } from "@codemirror/commands";
 import { toggleInlineMarkupSpec, toggleLinkSpec, wrapSelectionSpec } from "../lib/editor/markup.ts";
 import { addNonOverlappingPreviewRange } from "../lib/editor/live-preview/decorations.ts";
 import { mapPointerAnchor } from "../lib/editor/live-preview/dom-position.ts";
@@ -883,4 +885,39 @@ test("build info links the full commit and ignores missing or malformed values",
   assert.equal(buildInfo(sha, "").date, "");
   assert.equal(buildInfo("", "2026-12-01"), null);
   assert.equal(buildInfo("not-a-sha", "2026-12-01"), null);
+});
+
+function historyEditor(doc) {
+  const view = {
+    state: EditorState.create({ doc, extensions: [entryHistory()] }),
+    dispatch(spec) { view.state = spec.state ? spec.state : view.state.update(spec).state; },
+  };
+  return view;
+}
+const text = (view) => view.state.doc.toString();
+
+test("undo never brings back the Entry of the Day that was open before", () => {
+  const view = historyEditor("Monday");
+  view.dispatch({ changes: { from: 6, insert: " secret" } });
+  openEntry(view, "Tuesday", 7);
+  assert.equal(view.state.selection.main.head, 7);
+  assert.equal(undo(view), false);
+  assert.equal(text(view), "Tuesday");
+  view.dispatch({ changes: { from: 7, insert: " typed" } });
+  undo(view);
+  assert.equal(text(view), "Tuesday");
+  redo(view);
+  assert.equal(text(view), "Tuesday typed");
+});
+
+test("text that arrives while an Entry opens is not undoable, but typing during it is", () => {
+  const view = historyEditor("");
+  finishOpeningEntry(view, "From the journal", 16);
+  assert.equal(view.state.selection.main.head, 16);
+  assert.equal(undo(view), false);
+  view.dispatch({ changes: { from: 0, insert: "Typed. " }, selection: { anchor: 7 } });
+  finishOpeningEntry(view, "Typed. From the journal\n", null);
+  assert.equal(view.state.selection.main.head, 7);
+  undo(view);
+  assert.equal(text(view), "From the journal\n");
 });

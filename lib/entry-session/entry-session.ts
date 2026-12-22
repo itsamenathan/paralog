@@ -338,6 +338,16 @@ export function createEntrySession(options: EntrySessionOptions) {
     return persist(state.date, state.entry.content, state.entry);
   }
 
+  // The new Markdown for the open Entry.
+  function edit(content: string) {
+    const entry = { ...state.entry, content };
+    // With autosave off, writing is only sent when the Owner saves, so it is not
+    // queued for the next sync either; leaving the page asks first instead.
+    if (autosaveOn()) cache.writePending(state.date, entry, content);
+    patch({ entry, pending: true, saveState: "unsaved" });
+    armAutosave();
+  }
+
   return {
     getState: () => state,
     subscribe(listener: () => void) {
@@ -361,14 +371,22 @@ export function createEntrySession(options: EntrySessionOptions) {
       armAutosave();
     },
 
-    // The Owner typed: the new Markdown for the open Entry.
-    edit(content: string) {
-      const entry = { ...state.entry, content };
-      // With autosave off, writing is only sent when the Owner saves, so it is not
-      // queued for the next sync either; leaving the page asks first instead.
-      if (autosaveOn()) cache.writePending(state.date, entry, content);
-      patch({ entry, pending: true, saveState: "unsaved" });
-      armAutosave();
+    // The Owner typed in the open Entry. Anything that had to wait first, such as
+    // an upload, uses `amend`, since another Day may be open by then.
+    edit,
+
+    // Changes the Entry of a named Day, whether or not it is still open. A Day
+    // that has been left is saved straight away, like writing sent on leaving it.
+    // Returns false, changing nothing, when this device holds no copy to change.
+    amend(date: string, change: (content: string) => string) {
+      if (date === state.date) {
+        edit(change(state.entry.content));
+        return true;
+      }
+      const cached = cache.read(date);
+      if (!cached) return false;
+      void persist(date, change(cached.content), cached);
+      return true;
     },
 
     // The Save action: sends the open Entry now.
