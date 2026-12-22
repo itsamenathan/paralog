@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { DayActivity, DayPhoto, PastDayPhotos } from "@/lib/day-activity-types";
 import type { RandomMemoryScope, RandomMemory } from "@/lib/journal-insight-types";
-import type { ContextWidgetId, NavigationWidgetId } from "@/lib/widget-layout";
+import { PROVIDER_WIDGET_IDS, type ContextWidgetId, type NavigationWidgetId, type ProviderWidgetId } from "@/lib/widget-layout";
 import { photoWidgetSettings, type WidgetSettings } from "@/lib/widget-settings";
 import { ActivityWidget } from "@/components/widgets/activity-widget";
 import { DayPhotosWidget } from "@/components/widgets/day-photos-widget";
@@ -49,7 +49,7 @@ export type ContextRenderContext = {
 };
 
 // A Widget backed by a Provider shows that Provider's Activity, whatever kind of Activity it is.
-function providerWidget(id: ContextWidgetId, context: ContextRenderContext): ReactNode {
+function providerWidget(id: ProviderWidgetId, context: ContextRenderContext): ReactNode {
   const activity = context.activities.find((item) => item.provider === id);
   if (!activity) return null;
   if (activity.kind === "photos") return <DayPhotosWidget
@@ -63,6 +63,9 @@ function providerWidget(id: ContextWidgetId, context: ContextRenderContext): Rea
   return <ActivityWidget key={id} activity={activity} placement={context.placement} />;
 }
 
+const PROVIDER_RENDERERS = Object.fromEntries(PROVIDER_WIDGET_IDS.map((id) =>
+  [id, (context: ContextRenderContext) => providerWidget(id, context)])) as Record<ProviderWidgetId, (context: ContextRenderContext) => ReactNode>;
+
 export const NAVIGATION_RENDERERS: Record<NavigationWidgetId, (context: NavigationRenderContext) => ReactNode> = {
   calendar: (c) => <WordCalendarWidget key="calendar" month={c.month} selected={c.selected} dayWords={c.dayWords} onMonthChange={c.onMonthChange} onSelect={c.onSelect} />,
   stats: (c) => <WritingStatsWidget key="stats" month={monthKey(c.month)} />,
@@ -72,8 +75,7 @@ export const NAVIGATION_RENDERERS: Record<NavigationWidgetId, (context: Navigati
 };
 
 export const CONTEXT_RENDERERS: Record<ContextWidgetId, (context: ContextRenderContext) => ReactNode> = {
-  immich: (c) => providerWidget("immich", c),
-  github: (c) => providerWidget("github", c),
+  ...PROVIDER_RENDERERS,
   onThisDay: (c) => <OnThisDayWidget
     key="onThisDay"
     years={c.onThisDay.years}

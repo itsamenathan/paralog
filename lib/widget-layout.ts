@@ -7,6 +7,11 @@ export type NavigationWidgetId = typeof NAVIGATION_WIDGET_IDS[number];
 export type ContextWidgetId = typeof CONTEXT_WIDGET_IDS[number];
 export type WidgetId = typeof WIDGET_IDS[number];
 
+// Widgets that show a Provider's Activity for the Day. The Widget has the id of
+// its Provider, so listing it here is what fetches, groups and renders it.
+export const PROVIDER_WIDGET_IDS = ["immich", "github"] as const satisfies readonly ContextWidgetId[];
+export type ProviderWidgetId = typeof PROVIDER_WIDGET_IDS[number];
+
 export type WidgetLayout = {
   navigation: NavigationWidgetId[];
   context: ContextWidgetId[];
@@ -103,7 +108,7 @@ export function legacyWidgetSettings(layout: WidgetLayout) {
 // day, and what came before it. The stored `context` order stays one list, so
 // each group shows its members in the order they hold there.
 export const CONTEXT_GROUPS = {
-  day: ["immich", "github"],
+  day: PROVIDER_WIDGET_IDS,
   past: ["onThisDay", "archive", "random"],
 } as const satisfies Record<string, readonly ContextWidgetId[]>;
 
@@ -126,33 +131,40 @@ export function reorderContextGroup(context: readonly ContextWidgetId[], ordered
 // The data a Widget needs the browser to fetch. Widgets that read what the
 // screen already holds (the calendar, Memories) or fetch on their own once
 // rendered (search, writing stats) need none here.
-export type WidgetDataNeed = "references" | "immich" | "github" | "randomMemory" | "onThisDayPhotos";
+type WidgetDataNeed = "randomMemory" | "onThisDayPhotos";
 
-// Typed on every id so a new Widget has to say whether it needs data.
-const WIDGET_DATA_NEED: Record<WidgetId, WidgetDataNeed | null> = {
+// Typed on every id so a new Widget has to say whether it needs data. The ones
+// backed by a Provider need its Activity and are listed once, above.
+const WIDGET_DATA_NEED: Record<Exclude<WidgetId, ProviderWidgetId>, WidgetDataNeed | null> = {
   calendar: null,
   stats: null,
   search: null,
-  tags: "references",
-  people: "references",
-  immich: "immich",
+  tags: null,
+  people: null,
   onThisDay: "onThisDayPhotos",
   archive: null,
-  github: "github",
   random: "randomMemory",
+};
+
+export type WidgetDataNeeds = {
+  references: boolean;
+  randomMemory: boolean;
+  onThisDayPhotos: boolean;
+  // The Providers whose Activity is on screen.
+  providers: ProviderWidgetId[];
 };
 
 // Which shared fetches the layout calls for. A Widget that is hidden asks for
 // nothing, and so does an unknown layout (settings still loading).
-export function widgetDataNeeds(layout: WidgetLayout | null): Record<WidgetDataNeed, boolean> {
-  const needs: Record<WidgetDataNeed, boolean> = { references: false, immich: false, github: false, randomMemory: false, onThisDayPhotos: false };
-  if (!layout) return needs;
-  // The editor suggests Tags and People as the Owner types # or @, so they are
-  // loaded whether or not the Tags and People Widgets are shown.
-  needs.references = true;
-  for (const id of WIDGET_IDS) {
-    const need = WIDGET_DATA_NEED[id];
-    if (need && !layout.hidden.includes(id)) needs[need] = true;
-  }
-  return needs;
+export function widgetDataNeeds(layout: WidgetLayout | null): WidgetDataNeeds {
+  const shown = (need: WidgetDataNeed) => layout !== null
+    && (Object.keys(WIDGET_DATA_NEED) as (keyof typeof WIDGET_DATA_NEED)[]).some((id) => WIDGET_DATA_NEED[id] === need && !layout.hidden.includes(id));
+  return {
+    // The editor suggests Tags and People as the Owner types # or @, so they are
+    // loaded whether or not the Tags and People Widgets are shown.
+    references: layout !== null,
+    randomMemory: shown("randomMemory"),
+    onThisDayPhotos: shown("onThisDayPhotos"),
+    providers: layout ? PROVIDER_WIDGET_IDS.filter((id) => !layout.hidden.includes(id)) : [],
+  };
 }

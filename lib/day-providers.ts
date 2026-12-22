@@ -28,7 +28,7 @@ export function createProviderRegistry(initial: DayProvider[]) {
   }
 
   initial.forEach(register);
-  return { register, activitiesForDate };
+  return { register, activitiesForDate, ids: () => providers.map((provider) => provider.id) };
 }
 
 export const dayProviders = createProviderRegistry([immichProvider, githubProvider]);

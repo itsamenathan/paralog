@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProviderRegistry } from "../lib/day-providers.ts";
+import { createProviderRegistry, dayProviders } from "../lib/day-providers.ts";
 import { createGithubProvider } from "../lib/github.ts";
 import { shiftDate } from "../lib/iso-date.ts";
+import { PROVIDER_WIDGET_IDS } from "../lib/widget-layout.ts";
 
 const CONTEXT = { utcOffsetMinutes: 0, nextUtcOffsetMinutes: 0 };
 
@@ -177,4 +178,8 @@ test("the GitHub Provider refuses to run without a token", async () => {
   const { provider, requests } = githubProvider(() => githubResponse({}), null);
   await assert.rejects(provider.activityForDate("2026-07-11", CONTEXT), /not configured/);
   assert.equal(requests.length, 0);
+});
+
+test("every Provider has a Widget that asks for its Activity, and every such Widget a Provider", () => {
+  assert.deepEqual(dayProviders.ids().sort(), [...PROVIDER_WIDGET_IDS].sort());
 });
