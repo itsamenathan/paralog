@@ -28,10 +28,6 @@ export function photoWidgetSettings(settings: WidgetSettings | undefined, widget
   return widgetId in source ? source[widgetId as keyof WidgetSettings] : DEFAULT_WIDGET_SETTINGS.immich;
 }
 
-export function resolveWidgetSettingsUpdate(current: WidgetSettings, supplied: unknown) {
-  return supplied === undefined ? current : normalizeWidgetSettings(supplied);
-}
-
 function normalizePhotoSettings(value: unknown, defaults: ImmichWidgetSettings): ImmichWidgetSettings {
   const candidate = value && typeof value === "object"
     ? value as Partial<Record<keyof ImmichWidgetSettings, unknown>>

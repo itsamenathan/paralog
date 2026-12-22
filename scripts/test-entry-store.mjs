@@ -36,6 +36,9 @@ before(async () => {
         'export * from "@/lib/notifications/scheduler";',
         'export * from "@/lib/notifications/push";',
         'export * from "@/lib/notifications/settings";',
+        'export * from "@/lib/settings";',
+        'export { settingsTable } from "@/lib/db/schema";',
+        'export { changedSettings } from "@/lib/changed-settings";',
       ].join(" "),
       resolveDir: root,
       loader: "ts",
@@ -265,4 +268,51 @@ test("reading never scans the data directory for hand-placed files", () => {
 test("the store leaves the real data directory alone", () => {
   store.saveEntry("2026-07-11", "Kept in the temporary directory.");
   assert.deepEqual(fs.existsSync(realDataDir) ? fs.readdirSync(realDataDir).sort() : null, realDataDirBefore);
+});
+
+test("changing one setting leaves every other setting as it was", () => {
+  const before = store.allSettings();
+  store.saveSettings({ widgetLayout: { ...before.widgetLayout, hidden: ["tags"] }, autoSave: false });
+  // The browser sending everything it was given back must not change anything either.
+  for (const values of [() => ({ propertyIcons: { mood: "brain" } }), store.allSettings]) {
+    const saved = store.saveSettings(values());
+    assert.deepEqual(saved.widgetLayout.hidden, ["tags"]);
+    assert.equal(saved.autoSave, false);
+    assert.deepEqual(saved.propertyIcons, { mood: "brain" });
+    assert.deepEqual(saved.notificationSchedules, before.notificationSchedules);
+  }
+});
+
+test("a save with one refused setting stores none of them", () => {
+  const before = store.allSettings();
+  const [reminder] = before.notificationSchedules;
+  for (const refused of [
+    { notificationSchedules: [{ ...reminder, title: " " }] },
+    { notificationTimezone: "Nowhere/Land" },
+    { saveFormat: "../YYYY-MM-DD.md" },
+  ]) {
+    assert.throws(() => store.saveSettings({ vimMode: true, template: "changed", notificationTimezone: "Europe/Paris", ...refused }));
+    assert.deepEqual(store.allSettings(), before);
+  }
+});
+
+test("settings of the wrong kind keep what is stored", () => {
+  store.saveSettings({ template: "## Mine\n", vimMode: true, entryCursorPlacement: "after-properties" });
+  const before = store.allSettings();
+  assert.deepEqual(store.saveSettings({ template: 5, vimMode: "no", entryCursorPlacement: "middle", saveFormat: "  ", widgetLayout: null, unknown: 1 }), before);
+});
+
+test("a journal from before Widget layouts keeps its order and hidden Tags", () => {
+  const set = (key, value) => store.db().insert(store.settingsTable).values({ key, value }).run();
+  set("providerOrder", JSON.stringify(["github", "archive", "immich"]));
+  set("showTagCloud", "false");
+  const { widgetLayout } = store.allSettings();
+  assert.deepEqual(widgetLayout.hidden, ["tags", "people"]);
+  assert.deepEqual(widgetLayout.context.slice(0, 3), ["github", "archive", "immich"]);
+});
+
+test("a draft sends only the settings it changed", () => {
+  const current = store.allSettings();
+  assert.deepEqual(store.changedSettings(current, structuredClone(current)), {});
+  assert.deepEqual(store.changedSettings(current, { ...current, vimMode: true }), { vimMode: true });
 });

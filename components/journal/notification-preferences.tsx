@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { JournalSettings, NotificationRule, NotificationSchedule } from "./types";
+import type { Settings } from "@/lib/settings-types";
+import { DEFAULT_REMINDER, MAX_REMINDERS, MAX_REMINDER_BODY, MAX_REMINDER_TITLE, type NotificationRule, type NotificationSchedule } from "@/lib/notifications/types";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -30,7 +31,7 @@ export async function unsubscribeCurrentDevice() {
   }
 }
 
-export function NotificationPreferences({ settings, onChange }: { settings: JournalSettings; onChange: (settings: JournalSettings) => void }) {
+export function NotificationPreferences({ settings, onChange }: { settings: Settings; onChange: (settings: Settings) => void }) {
   const [publicKey, setPublicKey] = useState("");
   const [status, setStatus] = useState<"checking" | "unsupported" | "unsubscribed" | "subscribed" | "denied" | "error">("checking");
   const [message, setMessage] = useState("");
@@ -132,11 +133,7 @@ export function NotificationPreferences({ settings, onChange }: { settings: Jour
     notificationSchedules: [...settings.notificationSchedules, {
       id: crypto.randomUUID(),
       enabled: true,
-      time: "22:00",
-      weekdays: [0, 1, 2, 3, 4, 5, 6],
-      rule: "always",
-      title: "Time to journal",
-      body: "Add a thought to today’s entry.",
+      ...DEFAULT_REMINDER,
     }],
   });
 
@@ -172,10 +169,10 @@ export function NotificationPreferences({ settings, onChange }: { settings: Jour
           <label>Send when<select value={schedule.rule} onChange={(event) => updateSchedule(schedule.id, { rule: event.target.value as NotificationRule })}><option value="always">Always</option><option value="empty">Today isn’t written yet</option></select></label>
         </div>
         <fieldset><legend>Days</legend><div className="weekday-picker">{WEEKDAYS.map((day, dayIndex) => <label key={day}><input type="checkbox" checked={schedule.weekdays.includes(dayIndex)} onChange={(event) => updateSchedule(schedule.id, { weekdays: event.target.checked ? [...schedule.weekdays, dayIndex].sort() : schedule.weekdays.filter((value) => value !== dayIndex) })} /><span>{day}</span></label>)}</div></fieldset>
-        <label>Title<input maxLength={80} value={schedule.title} onChange={(event) => updateSchedule(schedule.id, { title: event.target.value })} /></label>
-        <label>Message<textarea className="reminder-message-input" maxLength={200} value={schedule.body} onChange={(event) => updateSchedule(schedule.id, { body: event.target.value })} /></label>
+        <label>Title<input maxLength={MAX_REMINDER_TITLE} value={schedule.title} onChange={(event) => updateSchedule(schedule.id, { title: event.target.value })} /></label>
+        <label>Message<textarea className="reminder-message-input" maxLength={MAX_REMINDER_BODY} value={schedule.body} onChange={(event) => updateSchedule(schedule.id, { body: event.target.value })} /></label>
       </article>)}
     </div>
-    <button type="button" className="add-reminder" onClick={addReminder} disabled={settings.notificationSchedules.length >= 10}>+ Add reminder</button>
+    <button type="button" className="add-reminder" onClick={addReminder} disabled={settings.notificationSchedules.length >= MAX_REMINDERS}>+ Add reminder</button>
   </section>;
 }

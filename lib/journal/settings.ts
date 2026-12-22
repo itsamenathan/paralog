@@ -1,124 +1,88 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { settingsTable } from "@/lib/db/schema";
-import { legacyWidgetSettings, normalizeWidgetLayout, resolveWidgetLayoutUpdate, type WidgetLayout } from "@/lib/widget-layout";
-import { normalizeWidgetSettings, resolveWidgetSettingsUpdate, type WidgetSettings } from "@/lib/widget-settings";
-import { normalizePropertyIcons, resolvePropertyIconsUpdate, type PropertyIcons } from "@/lib/property-icons";
+import { normalizeWidgetLayout } from "@/lib/widget-layout";
+import { normalizeWidgetSettings } from "@/lib/widget-settings";
+import { normalizePropertyIcons } from "@/lib/property-icons";
+import type { JournalSettings } from "@/lib/settings-types";
 import { validateSaveFormat } from "./path-format";
 
 export const DEFAULT_SAVE_FORMAT = "YYYY/MM-MMMM/YYYY-MM-DD-dddd.md";
-export type EntryCursorPlacement = "after-properties" | "end";
-const DEFAULT_PROVIDER_ORDER = ["immich", "archive", "github"] as const;
-export type ProviderId = typeof DEFAULT_PROVIDER_ORDER[number];
 
-function settingValue(key: string) {
+// How one setting is kept. `read` turns the stored text, if any, into a value
+// and supplies the default. `accept` checks a value from the browser: it throws
+// on one the Owner must correct, and gives undefined to keep what is stored.
+type Setting<T> = {
+  read: (stored: string | undefined) => T;
+  accept: (value: unknown) => T | undefined;
+  write: (value: T) => string;
+};
+
+const text = (fallback: string, accept: (value: string) => string | undefined = (value) => value): Setting<string> => ({
+  read: (stored) => stored || fallback,
+  accept: (value) => typeof value === "string" ? accept(value) : undefined,
+  write: (value) => value,
+});
+
+const toggle = (fallback: boolean): Setting<boolean> => ({
+  read: (stored) => stored ? stored === "true" : fallback,
+  accept: (value) => typeof value === "boolean" ? value : undefined,
+  write: String,
+});
+
+const choice = <T extends string>(fallback: T, options: readonly T[]): Setting<T> => {
+  const accept = (value: unknown) => options.find((option) => option === value);
+  return { read: (stored) => accept(stored) ?? fallback, accept, write: (value) => value };
+};
+
+function parsed(stored: string | undefined): unknown {
+  if (!stored) return undefined;
+  try { return JSON.parse(stored); } catch { return undefined; }
+}
+
+const json = <T>(normalize: (value: unknown) => T): Setting<T> => ({
+  read: (stored) => normalize(parsed(stored)),
+  accept: (value) => value && typeof value === "object" ? normalize(value) : undefined,
+  write: (value) => JSON.stringify(value),
+});
+
+const DEFINITIONS: { [K in keyof JournalSettings]: Setting<JournalSettings[K]> } = {
+  saveFormat: text(DEFAULT_SAVE_FORMAT, (value) => value.trim() ? validateSaveFormat(value.trim()) : undefined),
+  template: text(""),
+  widgetLayout: {
+    ...json((value) => normalizeWidgetLayout(value)),
+    // Journals from before Widget layouts kept the order and visibility apart.
+    read: (stored) => stored ? normalizeWidgetLayout(parsed(stored)) : normalizeWidgetLayout(undefined, {
+      providerOrder: parsed(storedValue("providerOrder")),
+      showTagCloud: storedValue("showTagCloud") !== "false",
+    }),
+  },
+  widgetSettings: json(normalizeWidgetSettings),
+  propertyIcons: json(normalizePropertyIcons),
+  vimMode: toggle(false),
+  entryCursorPlacement: choice("end", ["after-properties", "end"]),
+  autoSave: toggle(true),
+  autoLocation: toggle(false),
+};
+const KEYS = Object.keys(DEFINITIONS) as (keyof JournalSettings)[];
+
+function storedValue(key: string) {
   return db().select({ value: settingsTable.value }).from(settingsTable).where(eq(settingsTable.key, key)).get()?.value;
 }
 
-function setting(key: string, fallback: string) {
-  return settingValue(key) || fallback;
+export function settings(): JournalSettings {
+  return Object.fromEntries(KEYS.map((key) => [key, DEFINITIONS[key].read(storedValue(key))])) as JournalSettings;
 }
 
-function providerOrder(): ProviderId[] {
-  try {
-    const value = JSON.parse(setting("providerOrder", JSON.stringify(DEFAULT_PROVIDER_ORDER)));
-    if (Array.isArray(value) && value.length === DEFAULT_PROVIDER_ORDER.length && DEFAULT_PROVIDER_ORDER.every((provider) => value.includes(provider))) return value;
-  } catch {
-    // Fall back to the default order.
-  }
-  return [...DEFAULT_PROVIDER_ORDER];
-}
-
-function widgetLayout() {
-  const stored = settingValue("widgetLayout");
-  let value: unknown;
-  if (stored) {
-    try { value = JSON.parse(stored); } catch { /* Normalize an invalid stored value. */ }
-  }
-  return normalizeWidgetLayout(value, {
-    providerOrder: providerOrder(),
-    showTagCloud: setting("showTagCloud", "true") !== "false",
+export function updateSettings(values: Partial<Record<keyof JournalSettings, unknown>>) {
+  // Everything is checked before anything is stored.
+  const accepted = KEYS.flatMap((key) => {
+    const definition = DEFINITIONS[key] as Setting<unknown>;
+    const value = values[key] === undefined ? undefined : definition.accept(values[key]);
+    return value === undefined ? [] : [{ key, value: definition.write(value) }];
   });
-}
-
-function widgetSettings() {
-  const stored = settingValue("widgetSettings");
-  if (!stored) return normalizeWidgetSettings(undefined);
-  try {
-    return normalizeWidgetSettings(JSON.parse(stored));
-  } catch {
-    return normalizeWidgetSettings(undefined);
+  for (const { key, value } of accepted) {
+    db().insert(settingsTable).values({ key, value }).onConflictDoUpdate({ target: settingsTable.key, set: { value } }).run();
   }
-}
-
-function propertyIcons() {
-  const stored = settingValue("propertyIcons");
-  if (!stored) return normalizePropertyIcons(undefined);
-  try {
-    return normalizePropertyIcons(JSON.parse(stored));
-  } catch {
-    return normalizePropertyIcons(undefined);
-  }
-}
-
-function entryCursorPlacement(): EntryCursorPlacement {
-  return setting("entryCursorPlacement", "end") === "after-properties" ? "after-properties" : "end";
-}
-
-export function settings() {
-  const layout = widgetLayout();
-  return {
-    saveFormat: setting("saveFormat", DEFAULT_SAVE_FORMAT),
-    template: setting("template", ""),
-    widgetLayout: layout,
-    widgetSettings: widgetSettings(),
-    propertyIcons: propertyIcons(),
-    ...legacyWidgetSettings(layout),
-    vimMode: setting("vimMode", "false") === "true",
-    entryCursorPlacement: entryCursorPlacement(),
-    autoSave: setting("autoSave", "true") !== "false",
-    autoLocation: setting("autoLocation", "false") === "true",
-  };
-}
-
-export function updateSettings(values: {
-  saveFormat?: string;
-  template?: string;
-  widgetLayout?: WidgetLayout;
-  widgetSettings?: WidgetSettings;
-  propertyIcons?: PropertyIcons;
-  showTagCloud?: boolean;
-  vimMode?: boolean;
-  entryCursorPlacement?: EntryCursorPlacement;
-  autoSave?: boolean;
-  autoLocation?: boolean;
-  providerOrder?: ProviderId[];
-}) {
-  const current = settings();
-  const saveFormat = values.saveFormat?.trim() || current.saveFormat;
-  validateSaveFormat(saveFormat);
-  const template = values.template ?? current.template;
-  const vimMode = values.vimMode ?? current.vimMode;
-  const cursorPlacement = values.entryCursorPlacement === "after-properties" || values.entryCursorPlacement === "end"
-    ? values.entryCursorPlacement
-    : current.entryCursorPlacement;
-  const autoSave = values.autoSave ?? current.autoSave;
-  const autoLocation = values.autoLocation ?? current.autoLocation;
-  const nextWidgetLayout = resolveWidgetLayoutUpdate(current.widgetLayout, values);
-  const nextWidgetSettings = resolveWidgetSettingsUpdate(current.widgetSettings, values.widgetSettings);
-  const nextPropertyIcons = resolvePropertyIconsUpdate(current.propertyIcons, values.propertyIcons);
-  const legacy = legacyWidgetSettings(nextWidgetLayout);
-  const upsert = (key: string, value: string) => db().insert(settingsTable).values({ key, value }).onConflictDoUpdate({ target: settingsTable.key, set: { value } }).run();
-  upsert("saveFormat", saveFormat);
-  upsert("template", template);
-  upsert("widgetLayout", JSON.stringify(nextWidgetLayout));
-  upsert("widgetSettings", JSON.stringify(nextWidgetSettings));
-  upsert("propertyIcons", JSON.stringify(nextPropertyIcons));
-  upsert("showTagCloud", String(legacy.showTagCloud));
-  upsert("vimMode", String(vimMode));
-  upsert("entryCursorPlacement", cursorPlacement);
-  upsert("autoSave", String(autoSave));
-  upsert("autoLocation", String(autoLocation));
-  upsert("providerOrder", JSON.stringify(legacy.providerOrder));
   return settings();
 }
