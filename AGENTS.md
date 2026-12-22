@@ -138,7 +138,7 @@ Each worktree gets its own throwaway `./data` holding a fictional journal (about
 
 1. Read the relevant route, component, and storage code before editing.
 2. Make focused changes with `apply_patch`.
-3. Run `vp check`, `vp test` and `vp build`.
+3. Run `vp check`, `vp test` and `vp build`. CI does not run the browser tests: after changing the editor, saving and syncing, sign-out or the service worker, also run `vp run test:e2e --project=chromium --project=chromium-service-worker` (about 3 minutes; `vp build` first).
 4. For UI changes, drive the running app with agent-browser (see Browser testing) and check `agent-browser console` and `agent-browser errors`. Test both light/dark and a mobile-width viewport when possible.
 5. Do not commit generated `dist/`, `node_modules/`, or local `data/` contents.
 
