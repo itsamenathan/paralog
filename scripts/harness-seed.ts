@@ -36,7 +36,6 @@ function daysAgo(today: Date, days: number) {
 }
 
 const PEOPLE = ["Maya", "Theo", "Priya", "Sam", "Nonna"];
-const TAGS = ["running", "work", "garden", "reading", "family", "cooking", "travel", "sleep"];
 const MOODS = ["calm", "tired", "happy", "restless", "grateful", "focused"];
 const WEATHER = ["sunny", "rainy", "overcast", "windy", "snow", "foggy"];
 const PLACES = ["Home", "Harbor Cafe", "Pine Ridge", "The library", "Office", "Lakeside"];

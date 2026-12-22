@@ -1,6 +1,3 @@
-"use client";
-
-import Link from "next/link";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import type { AttachmentListResponse, AttachmentSummary } from "@/lib/attachment-types";
 import { useTheme } from "@/components/journal/use-theme";
@@ -87,11 +84,11 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
   return <main className="attachment-shell">
     <aside className="sidebar attachment-sidebar">
       <div className="brand"><p className="eyebrow">PRIVATE JOURNAL</p><h1>Paralog</h1></div>
-      <Link className="today-button" href={entry ? `/?date=${entry}` : "/"}><span>Back to journal</span><b aria-hidden="true">↗</b></Link>
+      <a className="today-button" href={entry ? `/?date=${entry}` : "/"}><span>Back to journal</span><b aria-hidden="true">↗</b></a>
       <section className="attachment-sidebar-summary"><p className="eyebrow">LIBRARY</p><strong>{totals.files}</strong><span>files · {size(totals.bytes)}</span><small>{totals.images} images · {totals.documents} documents</small>{totals.missing > 0 && <small className="warning">{totals.missing} missing references</small>}</section>
       <div className="side-actions"><a className="active" href="/attachments"><span className="action-icon" aria-hidden="true">▧</span><span className="action-label">Attachments</span></a><button type="button" onClick={() => setDark(!dark)}><span className="action-icon" aria-hidden="true">{dark ? "☀" : "◐"}</span><span className="action-label">{dark ? "Light mode" : "Dark mode"}</span></button></div>
     </aside>
-    <nav className="mobile-bar" aria-label="Attachment navigation"><Link className="mobile-brand" href={entry ? `/?date=${entry}` : "/"}>Paralog</Link><div><Link href={entry ? `/?date=${entry}` : "/"}>Journal</Link><button type="button" onClick={() => setDark(!dark)} aria-label={dark ? "Use light mode" : "Use dark mode"}><span aria-hidden="true">{dark ? "☀" : "◐"}</span></button></div></nav>
+    <nav className="mobile-bar" aria-label="Attachment navigation"><a className="mobile-brand" href={entry ? `/?date=${entry}` : "/"}>Paralog</a><div><a href={entry ? `/?date=${entry}` : "/"}>Journal</a><button type="button" onClick={() => setDark(!dark)} aria-label={dark ? "Use light mode" : "Use dark mode"}><span aria-hidden="true">{dark ? "☀" : "◐"}</span></button></div></nav>
     <section className="attachment-page">
     <header className="attachment-page-header"><div><p className="eyebrow">ATTACHMENT LIBRARY</p><h1>Files and photos</h1><p>Browse everything connected to your journal.</p></div><div><button className="save-button" type="button" disabled={!online} onClick={() => input.current?.click()}>Upload files</button><input ref={input} className="editor-file-input" type="file" multiple disabled={!online} onChange={(event) => { void upload([...event.currentTarget.files || []]); event.currentTarget.value = ""; }} /></div></header>
     {!online && <div className="offline-banner"><span>Offline</span> Showing attachments saved on this device.</div>}
@@ -119,7 +116,7 @@ export function AttachmentLibrary({ initialEntry = "" }: { initialEntry?: string
         <div className="attachment-detail-preview">{selected.thumbnailUrl ? <img src={selected.fileUrl} alt={selected.displayName} /> : <b>{selected.missing ? "Missing" : selected.displayName.split(".").pop()?.toUpperCase() || "File"}</b>}</div>
         <h2>{selected.displayName}</h2><code>{selected.path}</code>
         {!selected.missing && <dl><div><dt>Type</dt><dd>{selected.mediaType}</dd></div><div><dt>Size</dt><dd>{size(selected.size)}</dd></div><div><dt>Added</dt><dd>{date(selected.addedAt)}</dd></div><div><dt>Modified</dt><dd>{date(selected.modifiedAt)}</dd></div></dl>}
-        <section><h3>{selected.missing ? "Broken links" : "Linked entries"}</h3>{selected.references.length ? selected.references.map((reference) => <Link href={`/?date=${reference.date}`} key={reference.date}>{reference.date}<span>{reference.occurrences} {reference.occurrences === 1 ? "link" : "links"}</span></Link>) : <p>This file is not linked from a saved entry.</p>}</section>
+        <section><h3>{selected.missing ? "Broken links" : "Linked entries"}</h3>{selected.references.length ? selected.references.map((reference) => <a href={`/?date=${reference.date}`} key={reference.date}>{reference.date}<span>{reference.occurrences} {reference.occurrences === 1 ? "link" : "links"}</span></a>) : <p>This file is not linked from a saved entry.</p>}</section>
         {revisionWarning.length > 0 && <div className="attachment-delete-warning"><strong>Used by older revisions</strong><p>Restoring {revisionWarning.join(", ")} may create a broken link.</p></div>}
         <footer>{!selected.missing && <><a className="text-button" href={selected.fileUrl} target="_blank" rel="noreferrer">Open</a><a className="text-button" href={`${selected.fileUrl}&download=1`}>Download</a><span /><button className="danger-button" type="button" disabled={!online || selected.references.length > 0} title={selected.references.length ? "Remove saved entry links before deleting" : undefined} onClick={() => void remove(revisionWarning.length > 0)}>{revisionWarning.length ? "Delete anyway" : "Delete"}</button></>}</footer>
       </aside></div>}

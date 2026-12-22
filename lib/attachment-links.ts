@@ -18,7 +18,7 @@ export function attachmentFileUrl(attachmentPath: string) {
 
 export function attachmentMarkdown(attachment: Pick<AttachmentSummary, "displayName" | "fileUrl" | "kind">) {
   // A backtick could pair with a later one and turn the link into code.
-  const label = attachment.displayName.replace(/\s+/g, " ").replace(/([\\\[\]])/g, "\\$1").replaceAll("`", "&#96;");
+  const label = attachment.displayName.replace(/\s+/g, " ").replace(/([\\[\]])/g, "\\$1").replaceAll("`", "&#96;");
   return attachment.kind === "image" ? `![${label}](${attachment.fileUrl})` : `[${label}](${attachment.fileUrl})`;
 }
 

@@ -1,26 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
+import { requestCookie, setCookie } from "@/lib/request/cookies";
 import { oidcConfig, sessionSecret, signIn } from "@/lib/auth";
 import { log } from "@/lib/log";
 import { OIDC_COOKIE_PATH, OIDC_PENDING_COOKIE, openPending, secureCookies } from "@/lib/oidc";
 import { storeGrant } from "@/lib/oidc-grant";
 import { AuthorizationResponseError, completeSignIn } from "@/lib/oidc-provider";
-export const runtime = "nodejs";
 
 // Relative redirects keep the browser on the origin it used.
 function redirect(location: string) {
-  const response = new NextResponse(null, { status: 303, headers: { Location: location } });
-  response.cookies.set(OIDC_PENDING_COOKIE, "", { httpOnly: true, sameSite: "lax", maxAge: 0, path: OIDC_COOKIE_PATH });
-  return response;
+  setCookie(OIDC_PENDING_COOKIE, "", { httpOnly: true, sameSite: "lax", maxAge: 0, path: OIDC_COOKIE_PATH });
+  return new Response(null, { status: 303, headers: { Location: location } });
 }
 
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   const config = oidcConfig();
   if (!config) return redirect("/?oidc_error=unavailable");
   // Without this browser's sign-in state the callback did not start here, or took too long.
-  const pending = openPending(request.cookies.get(OIDC_PENDING_COOKIE)?.value, sessionSecret());
+  const pending = openPending(requestCookie(OIDC_PENDING_COOKIE), sessionSecret());
   if (!pending) return redirect("/?oidc_error=expired");
   try {
-    const { subject, refreshToken } = await completeSignIn(config, pending, request.nextUrl.searchParams);
+    const { subject, refreshToken } = await completeSignIn(config, pending, new URL(request.url).searchParams);
     if (subject !== config.subject) {
       // Logged, not shown, so the owner can find their ID here while setting up.
       log.warn("Someone other than the journal's owner signed in to Pocket ID", undefined, { sub: subject });

@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import net from "node:net";
+import { expect, test, type Page } from "@playwright/test";
 import { OFFLINE_RESPONSE_HEADER, RUNTIME_CACHE_PREFIX } from "../../lib/offline-contract";
 import { authenticate, seedEntry } from "./editor-fixtures";
 
@@ -8,7 +9,7 @@ import { authenticate, seedEntry } from "./editor-fixtures";
 // without a network, live data is fetched network-first, and signing out leaves
 // no journal text on the device. The app only registers the worker when built for
 // production, so playwright.config.ts runs this spec in its own "-service-worker"
-// projects against a server serving the build (run `mise run build` first), with
+// projects against a server serving the build (run `vp build` first), with
 // service workers allowed.
 
 const writtenText = "The lighthouse keeper logged a quiet tide and a single ferry before dusk.";
@@ -59,19 +60,42 @@ async function openWithWorker(page: Page, date: string) {
   await expect.poll(async () => (await cachedBodies(page)).map((item) => item.url).join("\n")).toContain(`/api/calendar?month=${date.slice(0, 7)}`);
 }
 
-async function goOffline(context: BrowserContext) {
-  await context.setOffline(true);
+// A second address for the server that can be taken away, which is what a lost
+// network looks like to the worker. Playwright's own offline switch will not do:
+// in WebKit it fails the page's requests before the service worker sees them.
+async function serverThatCanGoAway(target: string) {
+  const { hostname, port } = new URL(target);
+  const sockets = new Set<net.Socket>();
+  const relay = net.createServer((incoming) => {
+    const outgoing = net.connect(Number(port), hostname);
+    for (const socket of [incoming, outgoing]) {
+      sockets.add(socket);
+      socket.on("error", () => undefined);
+      socket.on("close", () => { sockets.delete(socket); incoming.destroy(); outgoing.destroy(); });
+    }
+    incoming.pipe(outgoing).pipe(incoming);
+  });
+  await new Promise<void>((resolve) => { relay.listen(0, "127.0.0.1", resolve); });
+  return {
+    url: `http://127.0.0.1:${(relay.address() as net.AddressInfo).port}`,
+    goAway() {
+      relay.close();
+      for (const socket of sockets) socket.destroy();
+    },
+  };
 }
 
-test("serves an opened Entry and its calendar month from the device when the network is down, marked offline", async ({ page, context, browserName }) => {
+test("serves an opened Entry and its calendar month from the device when the network is down, marked offline", async ({ browser, baseURL, browserName }) => {
   const date = dayFor(browserName);
+  const server = await serverThatCanGoAway(baseURL!);
+  const page = await browser.newPage({ baseURL: server.url });
   await openWithWorker(page, date);
 
   const online = await get(page, `/api/entries?date=${date}`);
   expect(online.status).toBe(200);
   expect(online.offline).toBeNull();
 
-  await goOffline(context);
+  server.goAway();
 
   const entry = await get(page, `/api/entries?date=${date}`);
   expect(entry.status).toBe(200);
@@ -86,6 +110,7 @@ test("serves an opened Entry and its calendar month from the device when the net
   await page.reload();
   await expect(page.locator(".live-editor-host .cm-editor")).toBeVisible();
   await expect(page.locator(".cm-line").filter({ hasText: writtenText }).first()).toBeVisible();
+  await page.close();
 });
 
 test("asks the server first, so a change made elsewhere is not hidden by the device copy", async ({ page, browserName }) => {
@@ -104,6 +129,12 @@ test("asks the server first, so a change made elsewhere is not hidden by the dev
 
 test("signing out leaves no readable journal text in the device caches", async ({ page, browserName }) => {
   const date = dayFor(browserName);
+  // Signing out first looks up this device's push subscription. Playwright's
+  // WebKit for Linux has no push service, and there that lookup freezes the
+  // whole page, so it is answered with "none" as on a device without one.
+  if (browserName === "webkit") await page.addInitScript(() => {
+    PushManager.prototype.getSubscription = () => Promise.resolve(null);
+  });
   await openWithWorker(page, date);
 
   // The copies exist before signing out, so the check below cannot pass for lack of any.

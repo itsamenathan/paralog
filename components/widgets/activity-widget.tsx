@@ -1,5 +1,3 @@
-"use client";
-
 import type { DaySummaryActivity } from "@/lib/day-activity-types";
 import type { WidgetPlacement } from "./types";
 

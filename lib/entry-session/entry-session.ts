@@ -1,7 +1,7 @@
 import { OFFLINE_RESPONSE_HEADER } from "../offline-contract.ts";
 import { storedMarkdown } from "../stored-markdown.ts";
 import { createDeviceCache, type DeviceCache, type KeyValueStorage } from "./device-cache.ts";
-import { EMPTY_ENTRY, entryOwnWords, type Entry, type SaveState } from "./types.ts";
+import { EMPTY_ENTRY, entryOwnWords, type CachedEntry, type Entry, type SaveState, type Unanswered } from "./types.ts";
 
 // How long typing must pause before autosave sends the Entry.
 export const AUTOSAVE_DELAY_MS = 850;
@@ -59,6 +59,17 @@ const defaultClock: Clock = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
+
+const ANSWERED: Unanswered = { sent: undefined, sentEarlier: undefined };
+
+function sending(cached: CachedEntry, content: string): Unanswered {
+  const earlier = [cached.sent, ...(cached.sentEarlier ?? [])].filter((text): text is string => text !== undefined && text !== content);
+  return { sent: content, sentEarlier: earlier.length ? earlier.slice(0, 3) : undefined };
+}
+
+function isOwnSave(cached: CachedEntry | null, remote: Entry) {
+  return [cached?.sent, ...(cached?.sentEarlier ?? [])].some((text) => text !== undefined && storedMarkdown(text) === storedMarkdown(remote.content));
+}
 
 // The one place that decides whether the open Entry is safely in the journal:
 // the device cache, the per-Day save queue, the base-version / Conflict
@@ -195,7 +206,7 @@ export function createEntrySession(options: EntrySessionOptions) {
         // The base is read only now, after earlier saves for the day have answered,
         // so a save never reports the copy its own predecessor just replaced.
         const queued = cache.read(date);
-        if (queued) cache.write(date, { ...queued, sent: content }, queued.pending);
+        if (queued) cache.write(date, { ...queued, ...sending(queued, content) }, queued.pending);
         const body = JSON.stringify({ content, baseVersion: queued?.version ?? "" });
         response = await request(`/api/entries?date=${date}`, {
           method: "PUT",
@@ -207,11 +218,10 @@ export function createEntrySession(options: EntrySessionOptions) {
         if (response.status !== 409) break;
         remote = (await response.json()).entry as Entry | undefined;
         // A save that landed after its page closed reads as a change made
-        // elsewhere. Matching what this device last sent proves it was not, so
-        // the save is retried on top of it.
-        const sent = cache.read(date)?.sent;
-        if (attempt > 0 || !remote || sent === undefined || storedMarkdown(sent) !== storedMarkdown(remote.content)) break;
+        // elsewhere. Matching what this device sent proves it was not, so the
+        // save is retried on top of it.
         const cached = cache.read(date);
+        if (attempt > 0 || !remote || !isOwnSave(cached, remote)) break;
         if (cached) cache.write(date, { ...cached, version: remote.version }, cached.pending);
       }
       if (response.status === 401) {
@@ -235,8 +245,8 @@ export function createEntrySession(options: EntrySessionOptions) {
       // Writing that arrived while the request was in flight is still pending,
       // but it now builds on the copy this save produced.
       const latest = cache.read(date);
-      if (latest && latest.content !== content) cache.write(date, { ...latest, version, sent: undefined }, latest.pending);
-      else cache.write(date, { ...(latest ?? EMPTY_ENTRY), content, exists: true, version, sent: undefined }, false);
+      if (latest && latest.content !== content) cache.write(date, { ...latest, version, ...ANSWERED }, latest.pending);
+      else cache.write(date, { ...(latest ?? EMPTY_ENTRY), content, exists: true, version, ...ANSWERED }, false);
       if (date === state.date) {
         patch({ entry: { ...state.entry, exists: true, version }, conflict: null });
         // Keystrokes made while the request was in flight are still unsaved, and
@@ -297,12 +307,14 @@ export function createEntrySession(options: EntrySessionOptions) {
       // fetched, or a newer server copy would pass for the one it replaces.
       // A save sent just before the page closed may have landed unanswered, in
       // which case the server's copy is this device's own and the base moves to it.
-      const ownSave = !offline && pending?.sent !== undefined && storedMarkdown(pending.sent) === storedMarkdown(remote.content);
+      const ownSave = !offline && isOwnSave(pending, remote);
+      // A save already on its way still needs that proof when its answer comes.
+      const unanswered = ownSave && !savesInFlight.has(date) ? ANSWERED : { sent: pending?.sent, sentEarlier: pending?.sentEarlier };
       const localVersion = ownSave ? remote.version : typed === null ? pending?.version : state.entry.version;
       const unsaved = typed !== null || Boolean(pending?.pending);
       const next = localContent === null
         ? remote
-        : { ...remote, content: localContent, version: localVersion, sent: ownSave ? undefined : pending?.sent, exists: Boolean(localContent.trim()) || localExists || remote.exists };
+        : { ...remote, content: localContent, version: localVersion, ...unanswered, exists: Boolean(localContent.trim()) || localExists || remote.exists };
       cache.write(date, next, unsaved);
       patch({ entry: next, saveState: offline ? "offline" : unsaved ? "unsaved" : "saved" });
       // Writing waiting here was based on an older copy than the server now holds,

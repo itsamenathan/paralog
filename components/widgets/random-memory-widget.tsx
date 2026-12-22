@@ -1,5 +1,3 @@
-"use client";
-
 import type { RandomMemory, RandomMemoryScope } from "@/lib/journal-insight-types";
 import { MemoryEntryCard, MemoryWidgetShell } from "./memory-widget-ui";
 import type { WidgetPlacement } from "./types";

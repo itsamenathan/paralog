@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useState } from "react";
 
 const OIDC_ERRORS: Record<string, string> = {

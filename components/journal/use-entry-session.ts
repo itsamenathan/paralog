@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createEntrySession } from "@/lib/entry-session/entry-session";
 import { CLEAR_PRIVATE_MESSAGE, RUNTIME_CACHE_PREFIX } from "@/lib/offline-contract";

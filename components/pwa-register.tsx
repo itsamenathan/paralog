@@ -1,14 +1,12 @@
-"use client";
-
 import { useEffect } from "react";
 import { CACHE_PREFIX } from "@/lib/offline-contract";
 
 export default function PwaRegister() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    if (process.env.NODE_ENV !== "production") {
+    if (!import.meta.env.PROD) {
       // A service worker installed by a previous production run can otherwise
-      // keep serving stale Next.js assets while this origin runs in dev mode.
+      // keep serving stale assets while this origin runs in dev mode.
       navigator.serviceWorker.getRegistrations()
         .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
         .then(() => caches.keys())

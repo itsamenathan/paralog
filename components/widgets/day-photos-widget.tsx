@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import type { DayPhoto, DayPhotoActivity } from "@/lib/day-activity-types";
 import { selectImmichWidgetPhotos } from "@/lib/immich-photo-selection";

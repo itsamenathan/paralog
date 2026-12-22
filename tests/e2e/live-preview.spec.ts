@@ -99,6 +99,9 @@ test("reveals active syntax without changing Markdown", async ({ page }) => {
 });
 
 test("reveals only the inline formatting the cursor touches, as Obsidian does", async ({ page, browserName }) => {
+  // Wide enough that the line never wraps, whatever fonts the machine has: Home
+  // goes to the start of the row, not of the line.
+  await page.setViewportSize({ width: 1800, height: 900 });
   const markdown = "A plain first line keeps the fixture simple.\n\nPlain start, then **bold words** and a [link](https://example.com) at the end.\n";
   await seedEntry(page, browserName === "webkit" ? "2098-01-22" : "2098-01-21", markdown);
   const line = page.locator(".cm-line").filter({ hasText: "Plain start" }).first();
@@ -149,7 +152,9 @@ test("wrapped list items hang under their text, nested or not, with or without t
 });
 
 test("Ctrl/Cmd+B, I and K toggle formatting and typing * wraps a selection", async ({ page, browserName }) => {
-  const modifier = browserName === "webkit" ? "Meta" : "Control";
+  // Cmd on a Mac and Ctrl elsewhere, by the machine running the browser: WebKit
+  // on Linux reports itself as Linux to the editor.
+  const modifier = "ControlOrMeta";
   const day = browserName === "webkit" ? "2098-01-24" : "2098-01-23";
   const markdown = "Writing about one two three today\n";
   // Reading the Markdown switches views, which moves the cursor, so each case
@@ -215,7 +220,7 @@ test("cycles heading levels without starting at heading two", async ({ page }) =
 });
 
 test("preserves metadata editing and mobile theme/view fallbacks", async ({ page }) => {
-  const metadata = `---\nlocation: \"Denver, Colorado\"\n---\n\n${documentText}`;
+  const metadata = `---\nlocation: "Denver, Colorado"\n---\n\n${documentText}`;
   await seedEntry(page, "2098-01-04", metadata);
   await expect(page.locator(".cm-live-metadata-preview")).toHaveCount(3);
   await page.locator(".cm-live-metadata-field").click();

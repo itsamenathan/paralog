@@ -1,0 +1,18 @@
+# Vite+ ships its own Vite, so every package that asks for "vite" gets that one.
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
+overrides:
+  vite@*: "catalog:"
+peerDependencyRules:
+  allowAny:
+    - vite
+# better-sqlite3 is built for one Node version, so installing on another one must fail here, not at run time.
+engineStrict: true
+# The only packages allowed to run scripts when they are installed.
+allowBuilds:
+  agent-browser: true
+  better-sqlite3: true
+  esbuild: true # used by drizzle-kit
+  protobufjs: false
+  sharp: true

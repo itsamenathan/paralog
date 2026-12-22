@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { DayActivity, DayPhoto } from "@/lib/day-activity-types";
 import { fromIso } from "@/components/widgets/date-utils";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { WritingStats } from "@/lib/journal-insight-types";
 import { iso } from "./date-utils";

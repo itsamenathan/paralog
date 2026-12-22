@@ -14,9 +14,11 @@ Paralog can also send Web Push journal reminders while the app is closed. In Set
 
 ```bash
 export PARALOG_PASSWORD='choose-a-long-password'
-npm install
-npm run dev
+vp install
+vp dev
 ```
+
+This needs [Vite+](https://viteplus.dev/guide/) (`vp`), which also fetches the Node.js version named in `.node-version` and pnpm. Run `vp env on` once so that it does; without it, `vp` uses whatever Node.js the machine has, and Paralog refuses to start on a different one.
 
 Open [http://localhost:3000](http://localhost:3000). Journal data defaults to `./data`; set `PARALOG_DATA_DIR` to store it elsewhere.
 
@@ -103,7 +105,7 @@ To sign in with Pocket ID only, leave `PARALOG_PASSWORD` unset. Keeping it set g
 
 Sessions last 30 days. Signing out ends the session on every device, and changing `PARALOG_PASSWORD`, `PARALOG_AUTH_SECRET`, or the Pocket ID issuer, client ID, or subject signs every device out. After 10 wrong passwords in 15 minutes, sign-in is refused, even with the right password, until the oldest attempt is 15 minutes old. Behind a reverse proxy the limit applies per client address, taken from the last `X-Forwarded-For` entry; exposed directly, all attempts share one limit.
 
-Pending database migrations run automatically before Paralog begins serving requests, including after a Docker image upgrade. Migration files are bundled into the production image while the database remains on the persistent `/data` volume. When changing the database schema during development, run `npm run db:generate` and commit the generated files under `drizzle/`; use `npm run db:check` to validate the migration history.
+Pending database migrations run automatically before Paralog begins serving requests, including after a Docker image upgrade. Migration files are bundled into the production image while the database remains on the persistent `/data` volume. When changing the database schema during development, run `vp run db:generate` and commit the generated files under `drizzle/`; use `vp run db:check` to validate the migration history.
 
 Notification signing keys are generated automatically and retained in `journal.db`. Optionally set `PARALOG_VAPID_SUBJECT` to a `mailto:` address you monitor; it defaults to `mailto:paralog@localhost`.
 
@@ -119,11 +121,11 @@ OTEL_EXPORTER_OTLP_HEADERS=authorization=your-ingestion-key
 
 Replace `clickstack-collector.example:4318` with the OTLP/HTTP address of your collector (ClickStack, which stores traces and logs in ClickHouse). The ingestion key is `HYPERDX_INGESTION_KEY` in OpenBao `prod/observability`; keep it in `.env` and out of Git. Set `OTEL_SDK_DISABLED=true` to switch export off again, and restart Paralog after changing any of these. Other `OTEL_*` variables, such as `OTEL_EXPORTER_OTLP_PROTOCOL` or `OTEL_TRACES_EXPORTER`, are honored too.
 
-Next.js produces the request spans, including route handlers.
+Every page and API request gets one span named after its route, such as `GET /api/entries`. Built files and icons are not traced.
 
 Logs go to stdout as one JSON object per line (`level`, `time`, `msg`, extra fields, and a serialized `err` for errors), written through `lib/log.ts`. Lines logged inside a request also carry `trace_id`, `span_id` and `trace_flags`, so a log collector that reads stdout can match them to the request's trace. Set `PARALOG_LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`) to change the threshold. Uncaught request errors are logged the same way, with their route.
 
-The SDK does not export logs by default, because a collector that already reads container output would store every line twice. Set `OTEL_LOGS_EXPORTER=otlp` to send them through the SDK as well, for example when nothing collects stdout. Output from Next.js itself and from libraries is not JSON and is not exported.
+The SDK does not export logs by default, because a collector that already reads container output would store every line twice. Set `OTEL_LOGS_EXPORTER=otlp` to send them through the SDK as well, for example when nothing collects stdout. Output from libraries is not JSON and is not exported.
 
 ## Entry metadata and location
 
@@ -190,8 +192,8 @@ Treat the token like a password: keep it in `.env`, never commit it, and restart
 Paralog does not pick up Markdown files that are simply dropped into the data directory. Entries are created by the editor, and existing writing is brought in once with the **Import** command. Import reads a folder, finds Markdown files whose name includes `YYYY-MM-DD`, and copies each one to the Save format location for that day, where it becomes the day's entry. The files in the source folder are never changed or deleted.
 
 ```bash
-mise run import -- ~/old-journal --dry-run   # list what would happen, write nothing
-mise run import -- ~/old-journal
+vp run import ~/old-journal --dry-run   # list what would happen, write nothing
+vp run import ~/old-journal
 ```
 
 In Docker, put the files in a folder the container can see, for example `./data/import/`, then run the command inside the container (the folder is `/data/import` there):

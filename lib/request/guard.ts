@@ -1,5 +1,4 @@
 import { DATE_PATTERN } from "../iso-date.ts";
-import type { NextRequest } from "next/server";
 
 // The one place route handlers get their sign-in check, their unauthorized
 // response, and their `date`/`month` query parsing. Tests supply a fake sign-in
@@ -18,7 +17,7 @@ export type QuerySpec = Record<string, QueryField>;
 export type ParsedQuery<S extends QuerySpec> = { [K in keyof S]: S[K] extends `${string}?` ? string | undefined : string };
 
 export type GuardInput<S extends QuerySpec, Route> = { query: ParsedQuery<S>; route: Route };
-export type GuardedHandler<S extends QuerySpec, Route> = (request: NextRequest, input: GuardInput<S, Route>) => Response | Promise<Response>;
+export type GuardedHandler<S extends QuerySpec, Route> = (request: Request, input: GuardInput<S, Route>) => Response | Promise<Response>;
 
 const MONTH = /^\d{4}-\d{2}$/;
 
@@ -59,13 +58,13 @@ function parseQuery(url: string, spec: QuerySpec): Parsed {
 }
 
 export function createGuard(authenticated: () => Promise<boolean>) {
-  function guard<Route = unknown>(kind: RequestKind, handler: GuardedHandler<{}, Route>): (request: NextRequest, route: Route) => Promise<Response>;
-  function guard<S extends QuerySpec, Route = unknown>(kind: RequestKind, query: S, handler: GuardedHandler<S, Route>): (request: NextRequest, route: Route) => Promise<Response>;
+  function guard<Route = unknown>(kind: RequestKind, handler: GuardedHandler<{}, Route>): (request: Request, route: Route) => Promise<Response>;
+  function guard<S extends QuerySpec, Route = unknown>(kind: RequestKind, query: S, handler: GuardedHandler<S, Route>): (request: Request, route: Route) => Promise<Response>;
   function guard(kind: RequestKind, ...rest: [GuardedHandler<QuerySpec, unknown>] | [QuerySpec, GuardedHandler<QuerySpec, unknown>]) {
     const [spec, handler] = rest.length === 1 ? [{}, rest[0]] : rest;
-    return async (request: NextRequest, route: unknown) => {
-      // The sign-in check comes first: it reads the session cookie, which is
-      // also what keeps Next.js from prerendering the route.
+    return async (request: Request, route: unknown) => {
+      // The sign-in check comes first, so a signed-out request learns nothing
+      // about which parameters would have been valid.
       if (!await authenticated()) return unauthorized(kind);
       const parsed = parseQuery(request.url, spec);
       if ("error" in parsed) return invalidInput(kind, parsed.error);

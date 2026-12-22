@@ -1,5 +1,3 @@
-"use client";
-
 import { DATE_PATTERN } from "@/lib/iso-date";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOverlay } from "@/components/use-overlay";

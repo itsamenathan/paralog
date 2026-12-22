@@ -17,8 +17,11 @@ export type Entry = {
 
 // `sent` is the text of a save that left this device without an answer yet. If
 // the page closed before the reply, a server copy matching it is this device's
-// own save, not writing from somewhere else.
-export type CachedEntry = Entry & { pending: boolean; updatedAt: string; sent?: string };
+// own save, not writing from somewhere else. `sentEarlier` holds the unanswered
+// saves before that one: writing can be sent again before the server's copy of
+// the earlier save has been seen.
+export type Unanswered = { sent?: string; sentEarlier?: string[] };
+export type CachedEntry = Entry & Unanswered & { pending: boolean; updatedAt: string };
 
 export type SaveState = "saved" | "saving" | "unsaved" | "offline" | "signed-out";
 

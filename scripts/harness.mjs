@@ -1,6 +1,7 @@
 // Test harness for agents working in a git worktree: a throwaway ./data filled
 // with a fictional journal, a known password, and a server on a port that is
-// unique to this worktree. Run it with `mise run harness -- <command>`.
+// unique to this worktree. Run it with `vp run harness <command>`, or, before
+// anything is installed, `node scripts/harness.mjs setup`.
 //
 //   setup                install dependencies if they changed, then reset
 //   reset                wipe ./data and seed it again (stop the server first)
@@ -15,6 +16,7 @@
 //
 // Reset only deletes a data directory the harness made (it holds harness.json)
 // or one that is empty, so it can never wipe a real journal.
+import "./pinned-node.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -27,12 +29,12 @@ const dataDir = path.join(root, "data");
 const markerPath = path.join(dataDir, "harness.json");
 const statePath = path.join(dataDir, "harness-server.json");
 const sampleImportDir = path.join(root, ".test-data", "sample-import");
-const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
+const vp = path.join(root, "node_modules", "vite-plus", "bin", "vp");
 const PASSWORD = "paralog";
 const AUTH_SECRET = "paralog-harness-secret-not-for-production";
 
 // A stable port per worktree, so several can run side by side. Not 3000/3001:
-// the dev-server e2e suite and `mise run test:start` use those.
+// the dev-server e2e suite and `vp run test:start` use those.
 function harnessPort(dir = root) {
   const hash = createHash("sha256").update(dir).digest().readUInt32BE(0);
   return 4200 + (hash % 700);
@@ -124,19 +126,22 @@ function publishHttps() {
 
 // ---------- dependencies ----------
 
-// Skips npm ci when it already ran for this lockfile and Node ABI (native
-// modules are built for one). The stamp lives in node_modules, which npm ci
-// deletes first, so an interrupted install never looks finished.
+// Skips the install when it already ran for this lockfile and Node ABI (native
+// modules are built for one). A stamp from another Node means node_modules is
+// rebuilt from scratch, because an install alone keeps the modules it finds.
 function install() {
   const stampPath = path.join(root, "node_modules", ".harness-install");
-  const lockHash = createHash("sha256").update(fs.readFileSync(path.join(root, "package-lock.json"))).digest("hex");
+  const lockHash = createHash("sha256").update(fs.readFileSync(path.join(root, "pnpm-lock.yaml"))).digest("hex");
   const stamp = `${lockHash} ${process.versions.modules}`;
-  if (fs.existsSync(stampPath) && fs.readFileSync(stampPath, "utf8") === stamp) {
-    console.log("Dependencies are up to date; skipping npm ci.");
+  const previous = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf8") : "";
+  if (previous === stamp) {
+    console.log("Dependencies are up to date; skipping the install.");
     return;
   }
-  const installed = spawnSync("npm", ["ci"], { cwd: root, stdio: "inherit" });
-  if (installed.status !== 0) throw new Error("npm ci failed.");
+  if (previous.split(" ")[1] !== process.versions.modules) fs.rmSync(path.join(root, "node_modules"), { recursive: true, force: true });
+  fs.rmSync(stampPath, { force: true });
+  const installed = spawnSync("vp", ["install", "--frozen-lockfile"], { cwd: root, stdio: "inherit" });
+  if (installed.status !== 0) throw new Error("vp install failed.");
   fs.writeFileSync(stampPath, stamp);
 }
 
@@ -148,26 +153,17 @@ function assertSafeToWipe() {
 }
 
 async function reset() {
-  if (runningServer()) throw new Error("The server is running. Stop it with `mise run harness -- stop`, reset, then start it again.");
+  if (runningServer()) throw new Error("The server is running. Stop it with `vp run harness stop`, reset, then start it again.");
   if (process.env.PARALOG_DATA_DIR) throw new Error("Unset PARALOG_DATA_DIR: the harness only manages ./data in this worktree.");
   assertSafeToWipe();
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.mkdirSync(dataDir, { recursive: true });
 
-  // The seeder is TypeScript with "@/" aliases, so bundle it the way the Import command is bundled, then run it.
-  const seedDir = path.join(root, ".test-data", "harness-seed");
-  fs.rmSync(seedDir, { recursive: true, force: true });
-  fs.mkdirSync(seedDir, { recursive: true });
-  const bundle = path.join(seedDir, "seed.mjs");
-  // Loaded here because esbuild is not installed until `setup` has run npm ci.
-  const { bundleForNode } = await import("./build-import.mjs");
-  await bundleForNode({ entryPoints: ["scripts/harness-seed.ts"], outfile: bundle });
-  const seeded = spawnSync(process.execPath, [bundle], {
+  const seeded = spawnSync(process.execPath, [path.join(root, "scripts", "run-typescript.mjs"), path.join(root, "scripts", "harness-seed.ts")], {
     cwd: root, // migrations are read from ./drizzle relative to the working directory
     stdio: "inherit",
     env: { ...process.env, PARALOG_DATA_DIR: dataDir, PARALOG_LOG_LEVEL: "warn", HARNESS_SAMPLE_IMPORT_DIR: sampleImportDir },
   });
-  fs.rmSync(seedDir, { recursive: true, force: true });
   if (seeded.status !== 0) {
     fs.rmSync(dataDir, { recursive: true, force: true });
     throw new Error("Seeding failed.");
@@ -184,7 +180,7 @@ function info() {
     password: PASSWORD,
     dataDir,
     sampleImport: sampleImportDir,
-    importCommand: `mise run import -- ${path.relative(root, sampleImportDir)} --dry-run`,
+    importCommand: `vp run import ${path.relative(root, sampleImportDir)} --dry-run`,
   };
 }
 
@@ -204,31 +200,31 @@ function serverEnv() {
     PARALOG_DATA_DIR: dataDir,
     PARALOG_PASSWORD: PASSWORD,
     PARALOG_AUTH_SECRET: AUTH_SECRET,
-    // Next's dev server only serves its scripts and HMR socket to allowed origins; tailscale's https address is one.
-    PARALOG_ALLOWED_DEV_ORIGINS: process.env.PARALOG_ALLOWED_DEV_ORIGINS || "*.ts.net",
+    HOSTNAME: "0.0.0.0",
+    PORT: String(port),
   };
 }
 
 function build() {
-  const built = spawnSync(process.execPath, [next, "build"], { cwd: root, stdio: "inherit", env: serverEnv() });
+  const built = spawnSync(process.execPath, [vp, "build"], { cwd: root, stdio: "inherit", env: serverEnv() });
   if (built.status !== 0) throw new Error("Build failed.");
 }
 
 async function launch(mode, { background }) {
   const existing = runningServer();
   if (existing) {
-    console.log(`A ${existing.mode} server is already running in this worktree: ${url} (mise run harness -- stop, to start another)`);
+    console.log(`A ${existing.mode} server is already running in this worktree: ${url} (vp run harness stop, to start another)`);
     return null;
   }
-  if (!fs.existsSync(markerPath)) throw new Error("No harness data yet. Run `mise run harness -- setup` first.");
+  if (!fs.existsSync(markerPath)) throw new Error("No harness data yet. Run `vp run harness setup` first.");
   // Whatever else owns the port would answer the readiness check in place of this server.
   if (!await portAvailable()) throw new Error(`Port ${port} is in use by something the harness did not start. Stop it first.`);
   if (mode === "preview") build();
 
   const log = path.join(dataDir, `${mode}.log`);
   const output = background ? fs.openSync(log, "w") : "inherit";
-  const args = [next, mode === "preview" ? "start" : "dev", "--hostname", "0.0.0.0", "--port", String(port)];
-  // Its own process group, so `stop` ends the whole tree (next spawns workers).
+  const args = mode === "preview" ? [path.join(root, "dist", "server", "main.js")] : [vp, "dev"];
+  // Its own process group, so `stop` ends the whole tree (vp starts the dev server as a child).
   const child = spawn(process.execPath, args, {
     cwd: root,
     detached: true,
@@ -273,7 +269,7 @@ async function serve(mode, { background }) {
     if (interrupted) return;
     throw new Error(`The server did not start.${background ? ` See ${log}` : ""}`);
   }
-  console.log(`Running: ${url}  password: ${PASSWORD}${background ? `  (output in ${path.relative(root, log)}; stop it with \`mise run harness -- stop\`)` : ""}`);
+  console.log(`Running: ${url}  password: ${PASSWORD}${background ? `  (output in ${path.relative(root, log)}; stop it with \`vp run harness stop\`)` : ""}`);
   publishHttps();
   if (background) return;
 
@@ -339,13 +335,13 @@ try {
   else if (command === "stop") await stop();
   else if (command === "status") await status();
   else if (command === "info") {
-    if (!fs.existsSync(markerPath)) throw new Error("No harness data yet. Run `mise run harness -- setup` first.");
+    if (!fs.existsSync(markerPath)) throw new Error("No harness data yet. Run `vp run harness setup` first.");
     printInfo();
   } else if (command === "https") {
     if (rest[0] === "off") serveOff();
     else console.log(serveOn());
   } else {
-    console.error("Usage: mise run harness -- <setup|reset|dev|preview|stop|status|info|https> [--background]");
+    console.error("Usage: vp run harness <setup|reset|dev|preview|stop|status|info|https> [--background]");
     process.exitCode = 1;
   }
 } catch (error) {

@@ -1,10 +1,7 @@
-import { NextResponse } from "next/server";
 import { guard } from "@/lib/request";
 import { discoverAttachments } from "@/lib/journal/attachments";
 import { syncEntryContentIndex } from "@/lib/journal/content-index";
 import { reindexEntries } from "@/lib/journal/discovery";
-
-export const runtime = "nodejs";
 
 export const POST = guard("api", () => {
   const startedAt = performance.now();
@@ -12,7 +9,7 @@ export const POST = guard("api", () => {
   const entryIndex = reindexEntries();
   const attachmentResult = discoverAttachments();
   const entryResult = syncEntryContentIndex({ force: true });
-  return NextResponse.json({
+  return Response.json({
     entriesAdded: entryIndex.added,
     entriesIndexed: entryResult.indexed,
     attachmentsDiscovered: attachmentResult.files,

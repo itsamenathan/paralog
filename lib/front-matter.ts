@@ -34,7 +34,7 @@ function yamlLocationValue(location: string) {
     || /[\r\n\t]/.test(location)
     || /(^|\s)#/.test(location)
     || /:\s/.test(location)
-    || /^[!&*{}\[\],#|>@`%]|^[-?:]\s/.test(location)
+    || /^[!&*{}[\],#|>@`%]|^[-?:]\s/.test(location)
     || /^(?:null|~|true|false|yes|no|on|off)$/i.test(location);
   return requiresQuotes ? JSON.stringify(location) : location;
 }

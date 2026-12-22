@@ -1,7 +1,4 @@
-"use client";
-
 import { useOverlay } from "@/components/use-overlay";
-import Link from "next/link";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { attachmentMarkdown } from "@/lib/attachment-links";
 import type { AttachmentKind, AttachmentListResponse, AttachmentSummary } from "@/lib/attachment-types";
@@ -142,7 +139,7 @@ export function AttachmentPicker({
           <span title={item.displayName}>{item.displayName}</span><small>{item.references.length ? `${item.references.length} linked ${item.references.length === 1 ? "entry" : "entries"}` : "Unlinked"}</small>
         </button>)}
       </div>
-      <footer><Link href={`/attachments?entry=${entryDate}`} onClick={onBeforeNavigate}>Manage library</Link><span /><button type="button" className="text-button" onClick={onClose}>Cancel</button><button type="button" className="save-button" disabled={chosen.length === 0} onClick={() => { onInsert(chosen.map(attachmentMarkdown)); onClose(); }}>Insert {chosen.length || ""}</button></footer>
+      <footer><a href={`/attachments?entry=${entryDate}`} onClick={onBeforeNavigate}>Manage library</a><span /><button type="button" className="text-button" onClick={onClose}>Cancel</button><button type="button" className="save-button" disabled={chosen.length === 0} onClick={() => { onInsert(chosen.map(attachmentMarkdown)); onClose(); }}>Insert {chosen.length || ""}</button></footer>
     </section>
   </div>;
 }

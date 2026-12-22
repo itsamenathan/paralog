@@ -1,32 +1,31 @@
 import { guard } from "@/lib/request";
-import { subscribeToEntryChanges } from "@/lib/entry-events";
-
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+import { onEntryStreamsEnd, subscribeToEntryChanges } from "@/lib/entry-events";
 
 export const GET = guard("api", (request) => {
   const encoder = new TextEncoder();
+  let stop = () => {};
   const stream = new ReadableStream({
     start(controller) {
-      let closed = false;
-      const send = (value: string) => {
-        if (!closed) controller.enqueue(encoder.encode(value));
-      };
-      const unsubscribe = subscribeToEntryChanges((change) => {
-        send(`data: ${JSON.stringify(change)}\n\n`);
-      });
+      const send = (value: string) => controller.enqueue(encoder.encode(value));
+      const unsubscribe = subscribeToEntryChanges((change) => send(`data: ${JSON.stringify(change)}\n\n`));
       const heartbeat = setInterval(() => send(": heartbeat\n\n"), 20_000);
-      const close = () => {
-        if (closed) return;
-        closed = true;
+      const offEnd = onEntryStreamsEnd(() => close());
+      stop = () => {
         clearInterval(heartbeat);
         unsubscribe();
-        controller.close();
+        offEnd();
+        stop = () => {};
+      };
+      const close = () => {
+        stop();
+        try { controller.close(); } catch { /* The reader already cancelled it. */ }
       };
 
       send("retry: 1500\n\n");
       request.signal.addEventListener("abort", close, { once: true });
     },
+    // A closed tab can cancel the stream without aborting the request; writing to it after that throws.
+    cancel() { stop(); },
   });
 
   return new Response(stream, {

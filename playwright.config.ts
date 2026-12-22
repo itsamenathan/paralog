@@ -31,7 +31,7 @@ export default defineConfig({
     { name: "webkit-service-worker", testMatch: workerSpec, use: { ...devices["Desktop Safari"], baseURL: workerBaseURL, serviceWorkers: "allow" } },
   ],
   webServer: [{
-    command: "mise exec -- node scripts/test-server.mjs serve",
+    command: "node scripts/test-server.mjs serve",
     url: baseURL,
     timeout: 120_000,
     reuseExistingServer: false,
@@ -41,13 +41,10 @@ export default defineConfig({
       PARALOG_TEST_DATA_DIR: ".test-data/e2e",
       PARALOG_TEST_PASSWORD: "paralog",
       PARALOG_TEST_AUTH_SECRET: "paralog-e2e-secret-not-for-production",
-      // The dev server only serves its scripts to allowed origins, and the tests
-      // reach it as 127.0.0.1 rather than localhost.
-      PARALOG_ALLOWED_DEV_ORIGINS: "127.0.0.1",
     },
   },
   {
-    command: "mise exec -- node scripts/test-server.mjs serve-production",
+    command: "node scripts/test-server.mjs serve-production",
     url: workerBaseURL,
     timeout: 120_000,
     reuseExistingServer: false,
