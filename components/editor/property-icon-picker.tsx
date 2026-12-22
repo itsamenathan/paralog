@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useOverlay } from "@/components/use-overlay";
 import { PROPERTY_ICON_CHOICES } from "@/lib/property-icons";
 import { PropertyIcon } from "@/components/icons/property-icon";
 
@@ -71,6 +72,7 @@ export function PropertyIconPopover({
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
+  useOverlay(true, onClose);
 
   const position = useCallback(() => {
     const panel = panelRef.current;
@@ -115,22 +117,13 @@ export function PropertyIconPopover({
   }, [mounted, position]);
 
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      // The picker can sit above the settings dialog; only close the picker.
-      event.stopPropagation();
-      onClose();
-    }
     function handlePointerDown(event: PointerEvent) {
       const target = event.target as Node | null;
       if (panelRef.current?.contains(target) || (target instanceof Node && anchorRef.current()?.contains(target))) return;
       onClose();
     }
-    document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown, true);
       document.removeEventListener("pointerdown", handlePointerDown, true);
     };
   }, [onClose]);

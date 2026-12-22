@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlay } from "@/components/use-overlay";
 import Link from "next/link";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { attachmentMarkdown, type AttachmentKind, type AttachmentListResponse, type AttachmentSummary } from "@/lib/attachment-types";
@@ -59,6 +60,8 @@ export function AttachmentPicker({
     }
   }
 
+  useOverlay(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -79,10 +82,7 @@ export function AttachmentPicker({
     setScope("all");
     setQuery("");
     window.requestAnimationFrame(() => closeButton.current?.focus());
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = bodyStyle.overflow;
       document.body.style.position = bodyStyle.position;
       document.body.style.top = bodyStyle.top;

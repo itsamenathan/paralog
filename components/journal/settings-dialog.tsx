@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOverlay } from "@/components/use-overlay";
 import { WidgetLayoutEditor } from "@/components/widgets/widget-layout-editor";
 import { BuildVersion } from "./build-version";
 import { NotificationPreferences } from "./notification-preferences";
@@ -43,6 +44,8 @@ export function SettingsDialog({
       setReindexMessage("Could not reindex. Your journal files were not changed.");
     }
   }
+
+  useOverlay(true, onClose, { modal: true });
 
   return <div className="modal-backdrop" role="presentation" onClick={onClose}>
     <section className="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>

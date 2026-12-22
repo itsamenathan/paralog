@@ -29,6 +29,7 @@ import { writeFileAtomic } from "../lib/atomic-file.ts";
 import { issueSessionToken, SESSION_MAX_AGE_SECONDS, verifySessionToken } from "../lib/session-token.ts";
 import { newPending, oidcFingerprint, oidcSetupFromEnv, openPending, redirectUri, safeReturnTo, sealPending, secureCookies } from "../lib/oidc.ts";
 import { indexedJournalReferences } from "../lib/entry-journal-references.ts";
+import { createOverlayStack } from "../lib/overlay-stack.ts";
 import { displayDate } from "../components/widgets/date-utils.ts";
 
 test("attachment paths accept supported URLs and reject unsafe destinations", () => {
@@ -162,6 +163,38 @@ test("editor autocomplete uses the Mention boundaries and name characters", () =
   assert.deepEqual(mentionBeingTyped("About (#"), { kind: "tag", query: "" });
   assert.equal(mentionBeingTyped("mail@exa"), null);
   assert.equal(mentionBeingTyped("Plain text"), null);
+});
+
+test("Escape closes only the overlay opened last, and only when nothing inside used it", () => {
+  const target = new EventTarget();
+  const push = createOverlayStack(() => target);
+  const press = (key = "Escape", used = false) => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { key });
+    if (used) event.preventDefault();
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const closed = [];
+  const popSettings = push(() => { closed.push("settings"); popSettings(); });
+  const popPhotos = push(() => { closed.push("photos"); popPhotos(); });
+  press("a");
+  press("Escape", true);
+  assert.deepEqual(closed, []);
+  press();
+  assert.deepEqual(closed, ["photos"]);
+  press();
+  assert.deepEqual(closed, ["photos", "settings"]);
+  assert.equal(press(), false);
+
+  // One underneath can go away first.
+  const popUnder = push(() => closed.push("under"));
+  const popTop = push(() => closed.push("top"));
+  popUnder();
+  popUnder();
+  press();
+  assert.equal(closed.at(-1), "top");
+  popTop();
+  assert.equal(press(), false);
 });
 
 test("every date heading uses one display format", () => {

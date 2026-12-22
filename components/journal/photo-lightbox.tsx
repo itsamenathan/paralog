@@ -1,7 +1,8 @@
 "use client";
 
 import { DATE_PATTERN } from "@/lib/iso-date";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useOverlay } from "@/components/use-overlay";
 import type { DayPhoto } from "@/lib/day-activity-types";
 import { displayDate, fromIso } from "@/components/widgets/date-utils";
 import { immichImageUrl } from "@/components/widgets/day-photos-widget";
@@ -12,22 +13,47 @@ const shortDate = (value: string) =>
   new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(fromIso(value));
 
 export function PhotoLightbox({
-  photo,
+  initial,
   photos,
   selected,
-  loadedPhotoId,
-  onLoaded,
   onClose,
-  onMove,
 }: {
-  photo: DayPhoto;
+  // The photo to open on, one of `photos`.
+  initial: DayPhoto;
   photos: DayPhoto[];
   selected: string;
-  loadedPhotoId: string | null;
-  onLoaded: (id: string) => void;
   onClose: () => void;
-  onMove: (offset: number) => void;
 }) {
+  const [index, setIndex] = useState(() => Math.max(0, photos.findIndex((item) => item.id === initial.id)));
+  const [loadedPhotoId, setLoadedPhotoId] = useState<string | null>(null);
+  const photo = photos[index] ?? initial;
+  const count = photos.length;
+  const move = useCallback((offset: number) => {
+    if (count > 1) setIndex((current) => (current + offset + count) % count);
+  }, [count]);
+  useOverlay(true, onClose, { modal: true });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      move(event.key === "ArrowLeft" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [move]);
+
+  // Once a photo has been looked at for a moment, fetch the ones either side.
+  useEffect(() => {
+    if (count < 2) return;
+    const timer = window.setTimeout(() => {
+      for (const neighbour of new Set([(index - 1 + count) % count, (index + 1) % count])) {
+        if (neighbour !== index) new Image().src = immichImageUrl(photos[neighbour].id, "preview");
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [count, index, photos]);
+
   const swipeStart = useRef<number | null>(null);
   // Photos from other years carry their own date; the selected day is the fallback.
   const capturedDate = photo.capturedAt?.slice(0, 10);
@@ -50,7 +76,7 @@ export function PhotoLightbox({
         swipeStart.current = null;
         if (start === null || photos.length < 2) return;
         const distance = event.clientX - start;
-        if (Math.abs(distance) >= 48) onMove(distance < 0 ? 1 : -1);
+        if (Math.abs(distance) >= 48) move(distance < 0 ? 1 : -1);
       }}
       onPointerCancel={() => { swipeStart.current = null; }}
     >
@@ -61,7 +87,7 @@ export function PhotoLightbox({
         alt={`Photo from ${displayDate(takenOn)}`}
         decoding="async"
         draggable={false}
-        onLoad={() => onLoaded(photo.id)}
+        onLoad={() => setLoadedPhotoId(photo.id)}
       />
       <span className="photo-lightbox-position" aria-live="polite">
         <a
@@ -77,11 +103,11 @@ export function PhotoLightbox({
           rel="noopener noreferrer"
           title="Photos from this place in Immich"
         >{locationLabel}</a></>}
-        {photos.length > 1 && <> · {photos.findIndex((item) => item.id === photo.id) + 1} / {photos.length}</>}
+        {photos.length > 1 && <> · {index + 1} / {photos.length}</>}
       </span>
       {photos.length > 1 && <>
-        <button type="button" className="photo-lightbox-nav previous" onClick={() => onMove(-1)} aria-label="Previous photo">←</button>
-        <button type="button" className="photo-lightbox-nav next" onClick={() => onMove(1)} aria-label="Next photo">→</button>
+        <button type="button" className="photo-lightbox-nav previous" onClick={() => move(-1)} aria-label="Previous photo">←</button>
+        <button type="button" className="photo-lightbox-nav next" onClick={() => move(1)} aria-label="Next photo">→</button>
       </>}
     </section>
   </div>;
