@@ -1,3 +1,5 @@
+import { propertyBlock } from "./front-matter.ts";
+
 export type PropertyIcons = Record<string, string>;
 
 export const FALLBACK_PROPERTY_ICON = "diamond";
@@ -69,16 +71,12 @@ export function resolvePropertyIconsUpdate(current: PropertyIcons, supplied: unk
 
 // Root-level keys of the leading front matter block, in document order.
 export function frontMatterPropertyNames(markdown: string) {
-  const lines = markdown.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return [];
   const names: string[] = [];
-  for (let index = 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line.trim() === "---") return names;
+  for (const line of propertyBlock(markdown)?.lines ?? []) {
     const key = /^([\w-]+)\s*:/.exec(line)?.[1];
     if (!key) continue;
     const normalized = normalizePropertyKey(key);
     if (normalized && !names.includes(normalized)) names.push(normalized);
   }
-  return [];
+  return names;
 }

@@ -14,6 +14,7 @@ import { entryHistory, finishOpeningEntry, openEntry } from "@/lib/editor/open-e
 import { toggleInlineMarkup, toggleLink, wrapSelectionOnInput, type InlineMarkup } from "@/lib/editor/markup";
 import { livePreviewExtension, moveLivePreviewVertically, propertyIconConfig } from "@/lib/editor/live-preview";
 import { mentionBeingTyped } from "@/lib/entry-text";
+import { propertyBlock } from "@/lib/front-matter";
 import { attachmentMarkdown } from "@/lib/attachment-links";
 import type { AttachmentKind, AttachmentSummary } from "@/lib/attachment-types";
 import { propertyIconName, type PropertyIcons } from "@/lib/property-icons";
@@ -70,16 +71,7 @@ type ReferenceSuggestion = { name: string; count: number };
 type ReferenceQuery = { kind: "tag" | "person"; query: string; from: number; to: number };
 
 function initialCursorAnchor(markdown: string, placement: EntryCursorPlacement) {
-  if (placement === "end") return markdown.length;
-  const lines = markdown.match(/.*(?:\r?\n|$)/g) ?? [];
-  if (lines[0]?.replace(/\r?\n$/, "").trim() !== "---") return 0;
-  let offset = lines[0].length;
-  for (let index = 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    offset += line.length;
-    if (line.replace(/\r?\n$/, "").trim() === "---") return offset;
-  }
-  return 0;
+  return placement === "end" ? markdown.length : propertyBlock(markdown)?.bodyFrom ?? 0;
 }
 
 // Based on CodeMirror's `basicSetup`, with undo history kept per Entry.

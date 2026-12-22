@@ -3,6 +3,7 @@ import { normalizePropertyKey } from "../../property-icons.ts";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 import { mentions } from "../../entry-text.ts";
+import { propertiesEndLine } from "../../front-matter.ts";
 
 export type PreviewRange = { from: number; to: number };
 export type LivePreviewNodeKind =
@@ -54,18 +55,9 @@ function contentBetweenMarkers(node: SyntaxNode, markers: readonly PreviewRange[
 export function frontMatterEndLine(state: EditorState) {
   const cached = frontMatterEndCache.get(state.doc);
   if (cached !== undefined) return cached;
-  if (state.doc.line(1).text.trim() !== "---") {
-    frontMatterEndCache.set(state.doc, 0);
-    return 0;
-  }
-  for (let lineNumber = 2; lineNumber <= state.doc.lines; lineNumber += 1) {
-    if (state.doc.line(lineNumber).text.trim() === "---") {
-      frontMatterEndCache.set(state.doc, lineNumber);
-      return lineNumber;
-    }
-  }
-  frontMatterEndCache.set(state.doc, 0);
-  return 0;
+  const end = propertiesEndLine(state.doc.lines, (number) => state.doc.line(number).text);
+  frontMatterEndCache.set(state.doc, end);
+  return end;
 }
 
 function mergedRanges(state: EditorState, ranges: readonly PreviewRange[], activeLine: number) {
