@@ -44,7 +44,6 @@ import type { SaveState } from "@/lib/entry-session/types";
 import { BuildVersion } from "./journal/build-version";
 import { useOverlay } from "./use-overlay";
 import { AttachmentPicker } from "./attachments/attachment-picker";
-import type { AttachmentSummary } from "@/lib/attachment-types";
 import type { LiveMarkdownEditorHandle } from "./live-markdown-editor";
 
 const LiveMarkdownEditor = lazy(() => import("./live-markdown-editor"));
@@ -292,15 +291,6 @@ export default function Journal() {
     choose(shiftDate(selected, offset)!);
   }
 
-  async function uploadFile(file: File): Promise<AttachmentSummary | null> {
-    if (!navigator.onLine) return null;
-    const data = new FormData();
-    data.append("file", file);
-    const response = await fetch("/api/uploads", { method: "POST", body: data });
-    if (!response.ok) return null;
-    return response.json();
-  }
-
   function appendAttachments(date: string, markdown: string[]) {
     if (!markdown.length) return;
     session.amend(date, (content) => `${content}${content && !content.endsWith("\n") ? "\n" : ""}${markdown.join("\n")}\n`);
@@ -497,7 +487,7 @@ export default function Journal() {
           <button className="template-button" type="button" onClick={() => changeContent(entry.template)}>Start with your template →</button>
         )}
         <div className={`editor-frame ${loading ? "loading" : ""}`}>
-          {view === "preview" ? rendered : view === "source" ? sourceEditor : <Suspense fallback={<div className="editor-loading">Opening your page…</div>}><LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onUpload={uploadFile} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} /></Suspense>}
+          {view === "preview" ? rendered : view === "source" ? sourceEditor : <Suspense fallback={<div className="editor-loading">Opening your page…</div>}><LiveMarkdownEditor ref={liveEditorRef} markdown={entry.content} onChange={changeContent} onLateUpload={appendAttachments} entryDate={selected} loading={loading} online={online} template={entry.template} jumpToLine={outlineJump} onJumpHandled={handleJumpHandled} vimMode={Boolean(settings?.vimMode)} entryCursorPlacement={settings?.entryCursorPlacement ?? "end"} tags={tags} people={people} onBeforeAttachmentNavigation={flushBeforeNavigating} propertyIcons={settings?.propertyIcons ?? {}} onPropertyIconChange={savePropertyIcon} /></Suspense>}
         </div>
         </div>
         <aside className="entry-context-column" aria-label="Daily activity and memories">

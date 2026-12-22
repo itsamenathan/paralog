@@ -1,15 +1,8 @@
 import { useOverlay } from "@/components/use-overlay";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { attachmentMarkdown } from "@/lib/attachment-links";
+import { refusedMessage, uploadAttachments } from "@/lib/attachment-upload";
 import type { AttachmentKind, AttachmentListResponse, AttachmentSummary } from "@/lib/attachment-types";
-
-async function uploadOne(file: File) {
-  const data = new FormData();
-  data.append("file", file);
-  const response = await fetch("/api/uploads", { method: "POST", body: data });
-  if (!response.ok) throw new Error("Upload failed");
-  return response.json() as Promise<AttachmentSummary>;
-}
 
 export function AttachmentPicker({
   open,
@@ -40,21 +33,23 @@ export function AttachmentPicker({
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const lastTouch = useRef<{ path: string; at: number } | null>(null);
 
-  async function load() {
+  // `signal` drops the answer once another search has replaced this one.
+  async function load(signal: AbortSignal) {
     setLoading(true);
-    setError("");
     try {
       const params = new URLSearchParams({ limit: "100", kind: mode, status: "all" });
       if (deferredQuery) params.set("q", deferredQuery);
       if (scope === "entry") params.set("entry", entryDate);
-      const response = await fetch(`/api/attachments?${params}`, { cache: "no-store" });
+      const response = await fetch(`/api/attachments?${params}`, { cache: "no-store", signal });
       if (!response.ok) throw new Error("Could not load attachments");
       const result = await response.json() as AttachmentListResponse;
+      if (signal.aborted) return;
       setItems(result.items.filter((item) => !item.missing));
+      setError("");
     } catch {
-      setError("Could not load attachments");
+      if (!signal.aborted) setError("Could not load attachments");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }
 
@@ -91,23 +86,23 @@ export function AttachmentPicker({
     };
   }, [open]);
 
-  useEffect(() => { if (open) void load(); }, [open, deferredQuery, scope, mode, entryDate]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [open, deferredQuery, scope, mode, entryDate]);
 
   async function uploadFiles(files: File[]) {
     if (!online || files.length === 0) return;
     setUploading(true);
     setError("");
-    try {
-      const uploaded: AttachmentSummary[] = [];
-      for (let index = 0; index < files.length; index += 3) uploaded.push(...await Promise.all(files.slice(index, index + 3).map(uploadOne)));
-      setItems((current) => [...uploaded.filter((item) => mode === "all" || item.kind === mode), ...current]);
-      setSelected(new Set(uploaded.filter((item) => mode === "all" || item.kind === mode).map((item) => item.path)));
-    } catch {
-      setError("Some files could not be uploaded");
-      void load();
-    } finally {
-      setUploading(false);
-    }
+    const { uploaded, refused } = await uploadAttachments(files);
+    const shown = uploaded.filter((item) => mode === "all" || item.kind === mode);
+    setItems((current) => [...shown, ...current]);
+    setSelected((current) => new Set([...current, ...shown.map((item) => item.path)]));
+    setError(refusedMessage(refused));
+    setUploading(false);
   }
 
   if (!open) return null;
@@ -143,5 +138,3 @@ export function AttachmentPicker({
     </section>
   </div>;
 }
-
-export { uploadOne };
