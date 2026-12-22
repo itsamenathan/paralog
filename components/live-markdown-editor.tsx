@@ -17,7 +17,7 @@ import { mentionBeingTyped } from "@/lib/entry-text";
 import { attachmentMarkdown } from "@/lib/attachment-links";
 import type { AttachmentKind, AttachmentSummary } from "@/lib/attachment-types";
 import { propertyIconName, type PropertyIcons } from "@/lib/property-icons";
-import type { EntryCursorPlacement } from "./journal/types";
+import type { EntryCursorPlacement } from "@/lib/settings-types";
 import { AttachmentPicker } from "./attachments/attachment-picker";
 import { PropertyIconPopover } from "./editor/property-icon-picker";
 import { SuggestionMenu, type SuggestionMenuItem } from "./editor/suggestion-menu";

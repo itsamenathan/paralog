@@ -6,12 +6,9 @@ import {
   DEFAULT_WIDGET_LAYOUT,
   NAVIGATION_WIDGET_IDS,
   WIDGET_IDS,
-  applyLegacyWidgetSettings,
   contextGroupMembers,
-  legacyWidgetSettings,
   normalizeWidgetLayout,
   reorderContextGroup,
-  resolveWidgetLayoutUpdate,
   widgetDataNeeds,
 } from "../lib/widget-layout.ts";
 import { WIDGETS } from "../components/widgets/registry.ts";
@@ -20,7 +17,6 @@ import { selectImmichWidgetPhotos, selectOnThisDayPhotos } from "../lib/immich-p
 import {
   DEFAULT_WIDGET_SETTINGS,
   normalizeWidgetSettings,
-  resolveWidgetSettingsUpdate,
 } from "../lib/widget-settings.ts";
 
 test("uses the complete default widget layout", () => {
@@ -62,67 +58,6 @@ test("keeps the calendar pinned first and visible", () => {
   });
 });
 
-test("applies legacy updates to an existing canonical layout", () => {
-  const layout = normalizeWidgetLayout({
-    navigation: ["calendar", "people", "stats", "search", "tags"],
-    context: ["archive", "github", "immich", "random"],
-    hidden: ["people", "github"],
-  });
-  assert.deepEqual(applyLegacyWidgetSettings(layout, {
-    providerOrder: ["github", "immich", "archive"],
-    showTagCloud: true,
-  }), {
-    navigation: ["calendar", "people", "stats", "search", "tags"],
-    context: ["github", "immich", "archive", "random", "onThisDay"],
-    hidden: ["github"],
-  });
-});
-
-test("derives legacy settings from the canonical layout", () => {
-  assert.deepEqual(legacyWidgetSettings(normalizeWidgetLayout({
-    navigation: ["calendar", "stats", "search", "tags", "people"],
-    context: ["github", "archive", "immich", "random"],
-    hidden: ["tags", "immich"],
-  })), {
-    providerOrder: ["github", "archive", "immich"],
-    showTagCloud: true,
-  });
-});
-
-test("lets an older client update legacy fields when it echoes an unchanged canonical layout", () => {
-  const current = normalizeWidgetLayout({
-    navigation: ["calendar", "people", "search", "stats", "tags"],
-    context: ["github", "random", "archive", "immich"],
-    hidden: ["immich"],
-  });
-  assert.deepEqual(resolveWidgetLayoutUpdate(current, {
-    widgetLayout: current,
-    providerOrder: ["archive", "immich", "github"],
-    showTagCloud: false,
-  }), {
-    navigation: ["calendar", "people", "search", "stats", "tags"],
-    context: ["archive", "random", "immich", "github", "onThisDay"],
-    hidden: ["immich", "tags", "people"],
-  });
-});
-
-test("prefers a changed canonical layout over stale mirrored legacy fields", () => {
-  const current = normalizeWidgetLayout(DEFAULT_WIDGET_LAYOUT);
-  assert.deepEqual(resolveWidgetLayoutUpdate(current, {
-    widgetLayout: {
-      navigation: ["calendar", "people", "search", "stats", "tags"],
-      context: ["github", "archive", "immich", "random"],
-      hidden: ["people"],
-    },
-    providerOrder: current.context,
-    showTagCloud: true,
-  }), {
-    navigation: ["calendar", "people", "search", "stats", "tags"],
-    context: ["github", "archive", "immich", "random", "onThisDay"],
-    hidden: ["people"],
-  });
-});
-
 test("uses complete default widget settings when none are stored", () => {
   assert.deepEqual(normalizeWidgetSettings(undefined), DEFAULT_WIDGET_SETTINGS);
 });
@@ -144,17 +79,6 @@ test("clamps integer photo limits and defaults malformed values", () => {
     assert.equal(normalizeWidgetSettings({ immich: { photoLimit } }).immich.photoLimit, 6);
   }
   assert.equal(normalizeWidgetSettings({ immich: { randomize: "false" } }).immich.randomize, true);
-});
-
-test("preserves current widget settings when an older client omits them", () => {
-  const current = { immich: { randomize: false, photoLimit: 18 }, onThisDay: { randomize: true, photoLimit: 4 } };
-  assert.equal(resolveWidgetSettingsUpdate(current, undefined), current);
-  assert.deepEqual(resolveWidgetSettingsUpdate(current, {
-    immich: { randomize: true, photoLimit: 9 },
-  }), {
-    immich: { randomize: true, photoLimit: 9 },
-    onThisDay: DEFAULT_WIDGET_SETTINGS.onThisDay,
-  });
 });
 
 const photos = Array.from({ length: 10 }, (_, index) => ({

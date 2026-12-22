@@ -43,8 +43,8 @@ import { useEntryLocation } from "./journal/use-entry-location";
 import { useEntrySession } from "./journal/use-entry-session";
 import { useJournalReferences } from "./journal/use-journal-references";
 import { useRandomMemory } from "./journal/use-random-memory";
+import { useSettings } from "./journal/use-settings";
 import { useTheme } from "./journal/use-theme";
-import type { JournalSettings } from "./journal/types";
 import type { SaveState } from "@/lib/entry-session/types";
 import { BuildVersion } from "./journal/build-version";
 import { AttachmentPicker } from "./attachments/attachment-picker";
@@ -111,7 +111,7 @@ export default function Journal() {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [dayWords, setDayWords] = useState<Record<string, number>>({});
   const [view, setView] = useState<EditorViewMode>("rich");
-  const [settings, setSettings] = useState<JournalSettings | null>(null);
+  const { settings, change: changeSettings, drafted: draftedSettings, hasDraft, editDraft, saveDraft } = useSettings();
   const recordDayWords = useCallback((date: string, words: number) => setDayWords((days) => ({ ...days, [date]: words })), []);
   const { state: editing, session } = useEntrySession({ today, autoSave: settings?.autoSave, onDayWords: recordDayWords });
   const { date: selected, entry, saveState, conflict: remoteUpdate, loading, online, signedOut } = editing;
@@ -194,11 +194,7 @@ export default function Journal() {
   }, [session]);
   const flushBeforeNavigating = useCallback(() => { void session.flush(); }, [session]);
 
-  useEffect(() => {
-    fetch("/api/settings").then((response) => response.ok ? response.json() : null).then(setSettings).catch(() => undefined);
-  }, []);
-
-  // Runs again when Tags or People are shown after being hidden.
+  // Runs again once the settings have loaded.
   useEffect(() => {
     loadReferences();
   }, [loadReferences]);
@@ -211,19 +207,6 @@ export default function Journal() {
       .then((value) => { if (Array.isArray(value?.properties)) setPropertyNames(value.properties); })
       .catch(() => undefined);
   }, [showSettings]);
-
-  useEffect(() => {
-    if (!settings) return;
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (!timezone || timezone === settings.notificationTimezone || !navigator.onLine) return;
-    fetch("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notificationTimezone: timezone }),
-    }).then((response) => response.ok ? response.json() : null).then((value) => {
-      if (value) setSettings((current) => current ? { ...current, notificationTimezone: value.notificationTimezone } : value);
-    }).catch(() => undefined);
-  }, [settings]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -508,33 +491,14 @@ export default function Journal() {
     setShowRevisions(false);
   }
 
-  async function persistSettings() {
-    if (!settings || !navigator.onLine) return;
-    const response = await fetch("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
-    });
-    if (response.ok) { setSettings(await response.json()); setShowSettings(false); }
-  }
-
   // The inline picker in the Properties panel saves on the spot, unlike the
   // settings dialog where changes are committed by Save settings.
-  async function savePropertyIcon(property: string, icon: string | null) {
+  function savePropertyIcon(property: string, icon: string | null) {
     if (!settings) return;
     const propertyIcons = { ...settings.propertyIcons };
     if (icon) propertyIcons[property] = icon;
     else delete propertyIcons[property];
-    const optimistic = { ...settings, propertyIcons };
-    setSettings(optimistic);
-    if (!navigator.onLine) return;
-    const response = await fetch("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(optimistic),
-    });
-    if (response.ok) setSettings(await response.json());
-    else setSettings(settings);
+    void changeSettings({ propertyIcons });
   }
 
   function navigationWidgets() {
@@ -730,13 +694,14 @@ export default function Journal() {
         </div>
       )}
 
-      {showSettings && settings && <SettingsDialog
-        settings={settings}
+      {showSettings && draftedSettings && <SettingsDialog
+        settings={draftedSettings}
+        unsaved={hasDraft}
         online={online}
         propertyNames={[...new Set([...propertyNames, ...frontMatterPropertyNames(entry.content)])]}
-        onChange={setSettings}
+        onChange={editDraft}
         onClose={() => setShowSettings(false)}
-        onSave={persistSettings}
+        onSave={saveDraft}
         onSignOut={signOut}
       />}
 

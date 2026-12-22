@@ -6,10 +6,11 @@ import { BuildVersion } from "./build-version";
 import { NotificationPreferences } from "./notification-preferences";
 import { frontMatterPropertyNames } from "@/lib/property-icons";
 import { PropertyIconsEditor } from "./property-icons-editor";
-import type { JournalSettings } from "./types";
+import type { Settings } from "@/lib/settings-types";
 
 export function SettingsDialog({
   settings,
+  unsaved,
   online,
   propertyNames,
   onChange,
@@ -17,16 +18,31 @@ export function SettingsDialog({
   onSave,
   onSignOut,
 }: {
-  settings: JournalSettings;
+  // The draft being edited; `unsaved` when it differs from what is in force.
+  settings: Settings;
+  unsaved: boolean;
   online: boolean;
   propertyNames: string[];
-  onChange: (settings: JournalSettings) => void;
+  onChange: (settings: Settings) => void;
   onClose: () => void;
-  onSave: () => void;
+  // Resolves with what went wrong, or null once saved.
+  onSave: () => Promise<string | null>;
   onSignOut: () => void;
 }) {
   const [reindexState, setReindexState] = useState<"idle" | "running" | "done" | "error">("idle");
   const [reindexMessage, setReindexMessage] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setSaveError(null);
+    const problem = await onSave();
+    setSaving(false);
+    if (problem) setSaveError(problem);
+    else onClose();
+  }
 
   async function reindex() {
     if (!online || reindexState === "running" || !window.confirm("Reindex from your Markdown files? Existing entries and attachments will not be changed, but dated Markdown files in the data directory that are not entries yet will be added.")) return;
@@ -49,7 +65,7 @@ export function SettingsDialog({
       <div className="settings-title"><div><p className="eyebrow">PREFERENCES</p><h2 id="settings-title">Journal settings</h2></div><button type="button" onClick={onClose} aria-label="Close settings">×</button></div>
       <label>Save format<small>Tokens: YYYY, MM, MMMM, DD, dddd. Existing files stay where they are.</small><input value={settings.saveFormat} onChange={(event) => onChange({ ...settings, saveFormat: event.target.value })} /></label>
       <label>New entry template<small>Use any Markdown you want as a starting point. Open it with a <code>---</code> block to give new entries properties, like <code>mood:</code> or <code>tags:</code>.</small><textarea value={settings.template} onChange={(event) => onChange({ ...settings, template: event.target.value })} /></label>
-      <label>Start writing<small>Choose where the cursor goes when you open an entry.</small><select value={settings.entryCursorPlacement} onChange={(event) => onChange({ ...settings, entryCursorPlacement: event.target.value as JournalSettings["entryCursorPlacement"] })}><option value="after-properties">After properties</option><option value="end">End of entry</option></select></label>
+      <label>Start writing<small>Choose where the cursor goes when you open an entry.</small><select value={settings.entryCursorPlacement} onChange={(event) => onChange({ ...settings, entryCursorPlacement: event.target.value as Settings["entryCursorPlacement"] })}><option value="after-properties">After properties</option><option value="end">End of entry</option></select></label>
       <PropertyIconsEditor
         propertyIcons={settings.propertyIcons}
         propertyNames={[...propertyNames, ...frontMatterPropertyNames(settings.template)]}
@@ -71,7 +87,8 @@ export function SettingsDialog({
         {reindexMessage && <p className={`maintenance-message ${reindexState}`} role="status">{reindexMessage}</p>}
       </section>
       <BuildVersion className="build-version settings-version" />
-      <div className="settings-actions"><button className="text-button" type="button" onClick={onSignOut}>Sign out</button><button className="save-button" type="button" onClick={onSave} disabled={!online}>Save settings</button></div>
+      {saveError ? <p className="settings-save-message error" role="alert">{saveError}</p> : unsaved && <p className="settings-save-message">Unsaved changes. They take effect when you save.</p>}
+      <div className="settings-actions"><button className="text-button" type="button" onClick={onSignOut}>Sign out</button><button className="save-button" type="button" onClick={() => void save()} disabled={!online || saving}>{saving ? "Saving…" : "Save settings"}</button></div>
     </section>
   </div>;
 }
