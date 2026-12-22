@@ -144,9 +144,8 @@ test("writing typed just before the page closes survives a failed save", async (
   await expect(page.locator(".cm-line").filter({ hasText: "Typed right before closing." }).first()).toBeVisible();
 
   await page.unroute(`**/api/entries?date=${date}`);
-  const synced = page.waitForResponse((response) => response.url().includes(`/api/entries?date=${date}`) && response.request().method() === "PUT" && response.ok());
+  // Sent as this page closes or as the next one opens, whichever comes first.
   await page.reload();
-  await synced;
   await expect(page.locator(".save-control")).toHaveText("Saved");
   expect((await (await page.request.get(`/api/entries?date=${date}`)).json()).content).toContain("Typed right before closing.");
 });
@@ -286,4 +285,36 @@ test("changing the calendar month does not send Pending writing again", async ({
   }
   await page.waitForTimeout(500);
   expect(attempts).toBe(sentBefore);
+});
+
+test("writing whose save failed is sent when the server answers again, without a Conflict", async ({ page, browserName }) => {
+  const date = syncDate(browserName);
+  await page.route(`**/api/entries?date=${date}`, (route) => route.request().method() === "PUT" ? route.abort() : route.continue());
+  await clickAndFocus(page, page.locator(".cm-line").last());
+  await page.keyboard.type("Typed while the server restarted.");
+  await expect(page.locator(".save-control")).toHaveText("Saved offline");
+
+  await page.unroute(`**/api/entries?date=${date}`);
+  // Coming back to the page looks at the server again.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".save-control")).toHaveText("Saved");
+  await expect(page.locator(".sync-conflict")).toBeHidden();
+  expect((await (await page.request.get(`/api/entries?date=${date}`)).json()).content).toContain("Typed while the server restarted.");
+});
+
+test("typing goes on when the device's storage is full, with a warning until it is saved", async ({ page, browserName }) => {
+  const date = syncDate(browserName);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(`**/api/entries?date=${date}`, (route) => route.request().method() === "PUT" ? route.abort() : route.continue());
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await clickAndFocus(page, page.locator(".cm-line").last());
+  await page.keyboard.type("No room for this.");
+  await expect(page.getByText("This device has no room to keep your writing.")).toBeVisible();
+  await expect(page.locator(".save-control")).toHaveText("Unsaved");
+  await page.unroute(`**/api/entries?date=${date}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".save-control")).toHaveText("Saved");
+  await expect(page.getByText("This device has no room to keep your writing.")).toBeHidden();
+  expect(errors).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "vite-plus/test";
-import { createEntrySession } from "../../lib/entry-session/entry-session.ts";
+import { REFRESH_INTERVAL_MS, RETRY_DELAYS_MS, createEntrySession } from "../../lib/entry-session/entry-session.ts";
 
 // The Entry editing session is exercised through its interface only: in-memory
 // device storage, a fake server that enforces baseVersion exactly like
@@ -89,7 +89,7 @@ function fakeServer() {
   return server;
 }
 
-function setup({ autoSave = true, storage = memoryStorage(), server = fakeServer(), date = DAY } = {}) {
+function setup({ autoSave = true, storage = memoryStorage(), server = fakeServer(), date = DAY, isOnline = () => server.reachable, ...options } = {}) {
   const clock = fakeClock();
   const clearedOfflineCopies = [];
   const dayWords = [];
@@ -97,8 +97,9 @@ function setup({ autoSave = true, storage = memoryStorage(), server = fakeServer
     date,
     storage,
     fetch: (url, init) => server.fetch(url, init),
-    isOnline: () => server.reachable,
+    isOnline,
     clock,
+    ...options,
     clearOfflineCopies: async () => { clearedOfflineCopies.push(true); },
     onDayWords: (day, words) => dayWords.push([day, words]),
   });
@@ -641,4 +642,217 @@ test("a change for the open Day is an ordinary edit, and one for an unknown Day 
   assert.equal(session.amend("2026-01-01", () => "Nowhere"), false);
   await clock.advance(10_000);
   assert.deepEqual([...server.files], [[DAY, "Here\n"]]);
+});
+
+// The browser says it is online while the server cannot be reached: a VPN that
+// dropped, a restarting container.
+const serverDown = () => {
+  const server = fakeServer();
+  server.writeElsewhere(DAY, "base");
+  return { server, isOnline: () => true };
+};
+
+test("a save that failed is sent again by itself, waiting longer each time", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ server, isOnline });
+  server.reachable = false;
+  session.edit("typed while the server restarted");
+  await clock.advance(850);
+  assert.equal(state().saveState, "offline");
+  assert.equal(server.puts().length, 1);
+  await clock.advance(RETRY_DELAYS_MS[0]);
+  assert.equal(server.puts().length, 2);
+  await clock.advance(RETRY_DELAYS_MS[0]);
+  assert.equal(server.puts().length, 2, "the second wait is longer");
+  server.reachable = true;
+  await clock.advance(RETRY_DELAYS_MS[1]);
+  assert.equal(state().saveState, "saved");
+  assert.equal(state().conflict, null);
+  assert.equal(server.files.get(DAY), "typed while the server restarted\n");
+});
+
+test("looking for changes after a failed save sends it instead of reporting a Conflict", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ server, isOnline });
+  server.reachable = false;
+  session.edit("mine");
+  await clock.advance(850);
+  server.reachable = true;
+  await session.refreshRemote();
+  await settle();
+  assert.equal(state().conflict, null);
+  assert.equal(state().saveState, "saved");
+  assert.equal(server.files.get(DAY), "mine\n");
+});
+
+test("a failed save still asks when the Entry also changed elsewhere", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ server, isOnline });
+  server.reachable = false;
+  session.edit("mine");
+  await clock.advance(850);
+  server.reachable = true;
+  server.writeElsewhere(DAY, "theirs");
+  await session.refreshRemote();
+  await clock.advance(300_000);
+  assert.equal(state().conflict?.content, "theirs\n");
+  assert.equal(server.files.get(DAY), "theirs\n");
+});
+
+test("a save that landed without an answer is recognized the next time the server is read", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ server, isOnline });
+  const respond = server.fetch.bind(server);
+  server.fetch = async (url, init) => { const response = await respond(url, init); if (init?.method === "PUT") throw new TypeError("reply lost"); return response; };
+  session.edit("landed");
+  await clock.advance(850);
+  server.fetch = respond;
+  await session.refreshRemote();
+  assert.equal(state().saveState, "saved");
+  assert.equal(state().pending, false);
+  assert.equal(server.puts().length, 1);
+});
+
+test("hiding the page tries a failed save again", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock } = await opened({ server, isOnline });
+  server.reachable = false;
+  session.edit("mine");
+  await clock.advance(850);
+  server.reachable = true;
+  session.pageHidden();
+  await settle();
+  assert.equal(server.files.get(DAY), "mine\n");
+});
+
+test("a Day left with a failed save is sent while another Day is open", async () => {
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ server, isOnline });
+  server.reachable = false;
+  session.edit("left behind");
+  await session.open(OTHER_DAY);
+  server.reachable = true;
+  await clock.advance(RETRY_DELAYS_MS[0]);
+  assert.equal(server.files.get(DAY), "left behind\n");
+  assert.equal(state().entry.content, "");
+  assert.equal(server.files.has(OTHER_DAY), false);
+});
+
+test("an Entry opened from the offline copy takes a change made elsewhere without asking", async () => {
+  const server = fakeServer();
+  server.writeElsewhere(DAY, "old");
+  server.offlineCopy = true;
+  const { session, state } = await opened({ server });
+  assert.equal(state().saveState, "saved");
+  server.offlineCopy = false;
+  server.writeElsewhere(DAY, "newer, from the phone");
+  await session.refreshRemote();
+  assert.equal(state().conflict, null);
+  assert.equal(state().entry.content, "newer, from the phone\n");
+});
+
+test("writing still Pending from an earlier visit is sent when its Day is opened", async () => {
+  const storage = memoryStorage();
+  const { server, isOnline } = serverDown();
+  const first = await opened({ storage, server, isOnline });
+  server.reachable = false;
+  first.session.edit("from the earlier visit");
+  await first.clock.advance(850);
+  first.session.dispose();
+  server.reachable = true;
+  const { state } = await opened({ storage, server, isOnline });
+  await settle();
+  assert.equal(server.files.get(DAY), "from the earlier visit\n");
+  assert.equal(state().saveState, "saved");
+});
+
+test("a started session looks for changes on a timer, but not while the page is hidden", async () => {
+  const server = fakeServer();
+  server.writeElsewhere(DAY, "one");
+  let visible = false;
+  let told = 0;
+  const { session, clock, state } = await opened({ server, isVisible: () => visible, onJournalChange: () => { told += 1; } });
+  session.start();
+  server.writeElsewhere(DAY, "two");
+  await clock.advance(REFRESH_INTERVAL_MS);
+  assert.equal(state().entry.content, "one\n");
+  visible = true;
+  await clock.advance(REFRESH_INTERVAL_MS);
+  assert.equal(state().entry.content, "two\n");
+  assert.equal(told, 1);
+  session.dispose();
+  assert.equal(clock.pending, 0);
+});
+
+test("the change stream refreshes the open Day only, and reports every change", async () => {
+  const server = fakeServer();
+  let handlers;
+  let stopped = 0;
+  let told = 0;
+  const { session, state } = await opened({ server, watchChanges: (given) => { handlers = given; return () => { stopped += 1; }; }, onJournalChange: () => { told += 1; } });
+  session.start();
+  await settle();
+  server.requests.length = 0;
+  handlers.changed(OTHER_DAY);
+  await settle();
+  assert.equal(server.requests.length, 0);
+  server.writeElsewhere(DAY, "from the phone");
+  handlers.changed(DAY);
+  await settle();
+  assert.equal(state().entry.content, "from the phone\n");
+  assert.equal(told, 2);
+  session.dispose();
+  assert.equal(stopped, 1);
+});
+
+// Storage with room for a number of characters, like a browser's quota.
+function smallStorage(room) {
+  const storage = memoryStorage();
+  const set = storage.setItem;
+  storage.setItem = (key, value) => {
+    const used = [...storage.map].reduce((total, [name, text]) => name === key ? total : total + name.length + text.length, 0);
+    if (used + key.length + value.length > room) throw new DOMException("full", "QuotaExceededError");
+    set(key, value);
+  };
+  return storage;
+}
+
+test("a full device drops the oldest synced Entries to keep new writing, never Pending ones", async () => {
+  const storage = smallStorage(1_400);
+  const server = fakeServer();
+  for (const day of ["01", "02", "03"]) server.writeElsewhere(`2026-07-${day}`, "x".repeat(200));
+  let tick = 0;
+  const { session, clock, state } = await opened({ storage, server, date: "2026-07-01", now: () => new Date(tick++ * 1000).toISOString() });
+  server.reachable = false;
+  session.edit("Pending".padEnd(200, "."));
+  await clock.advance(850);
+  server.reachable = true;
+  const respond = server.fetch.bind(server);
+  server.fetch = async (url, init) => { if (init?.method === "PUT") throw new TypeError("down"); return respond(url, init); };
+  await session.open("2026-07-02");
+  await session.open("2026-07-03");
+  session.edit("y".repeat(300));
+  assert.equal(state().deviceFull, false);
+  assert.ok(storage.getItem("paralog:entry:2026-07-01"));
+  assert.equal(storage.getItem("paralog:entry:2026-07-02"), null);
+  assert.equal(JSON.parse(storage.getItem("paralog:entry:2026-07-03")).content, "y".repeat(300));
+});
+
+test("writing that does not fit on the device is still shown, sent, and reported as not kept", async () => {
+  const storage = smallStorage(100);
+  const { server, isOnline } = serverDown();
+  const { session, clock, state } = await opened({ storage, server, isOnline });
+  server.reachable = false;
+  session.edit("no room for this");
+  await clock.advance(850);
+  assert.equal(state().entry.content, "no room for this");
+  assert.equal(state().deviceFull, true);
+  assert.equal(state().saveState, "unsaved");
+  assert.equal(session.confirmsUnload(), true);
+  server.reachable = true;
+  await clock.advance(RETRY_DELAYS_MS[0]);
+  assert.equal(server.files.get(DAY), "no room for this\n");
+  assert.equal(state().saveState, "saved");
+  assert.equal(state().deviceFull, false);
+  assert.equal(session.confirmsUnload(), false);
 });

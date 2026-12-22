@@ -126,6 +126,7 @@ Each worktree gets its own throwaway `./data` holding a fictional journal (about
 - Dark mode uses Dracula colors; light mode uses Alucard colors. Keep CodeMirror, its toolbar, selections, and inline decorations on the same palette.
 - Test narrow layouts. Mobile must not depend on a portal dropdown or horizontally clipped toolbar; Markdown shortcuts/source mode are valid fallbacks for controls hidden on small screens.
 - Autosave should remain debounced and must not save a newly loaded entry merely because the user navigated to it.
+- `lib/entry-session/` decides whether the open **Entry** is safely saved: sending, retrying a failed save, **Pending** and **Conflict**, polling and the live change stream. Its `saveState` is derived from facts, never set; test it in `tests/unit/entry-session.test.mjs` with the fake clock and server.
 - Keep the selected entry synchronized across tabs, browsers, devices, and direct filesystem edits. Apply remote changes automatically only when the local entry is clean; never overwrite an unsaved local edit without an explicit conflict choice.
 
 ## Change workflow
